@@ -1,11 +1,14 @@
 /**
- * Draws assets/banner.svg: the wolf, two pups and a night landscape, as one SVG that moves by itself.
+ * Draws the banners in assets/year: the wolf, two pups and a night landscape, as SVGs that move by themselves.
+ * There are two stories, a night with the legend and a night with visitors, for every season, and one for each holiday.
  * The wolf and the pups come from the night-wolf project, which has to stand next to this folder.
  *
- *   node build.mjs
+ *   node build.mjs && node today.mjs
  */
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
+import { blank, dot, HEIGHT, lay, line, paths, row, WIDTH } from './src/pixels.mjs'
+import { DIGITS, LETTERS, sizeOf, sprite } from './src/sprites.mjs'
 
 // night-wolf leaves out the extension in its imports, as bundlers allow; Node wants it.
 registerHooks({
@@ -13,276 +16,598 @@ registerHooks({
 })
 const { frameOf, playOf } = await import('../night-wolf/hooks/scenes.ts')
 const { pupAt } = await import('../night-wolf/hooks/pups.ts')
+const { drawWolf, muzzleOf } = await import('../night-wolf/hooks/wolf.ts')
+const { howl: howlRings } = await import('../night-wolf/hooks/props.ts')
+const { blank: wolfBlank, mirrored, toRects } = await import('../night-wolf/hooks/pixels.ts')
+const { weatherOn } = await import('../night-wolf/hooks/holidays.ts')
 
 const NAME = 'VORTEXJE'
-const WIDTH = 280
-const HEIGHT = 84
+const NAME_AT = [14, 14]
 const SCALE = 3
 const GROUND = 74
-/** Where the wolf's own picture, and that of the pups, begin in this one. */
+/** Where the wolf's own picture, and that of the pups, begin in this one; and the middle of the moon. */
 const WOLF = [180, 30]
 const PACK = [80, 30]
+const MOON = [240, 51]
 
-// ---- Pixels -------------------------------------------------------------------------------------------------------
+/** The legend: a wolf of stars. It is always in the sky, but only now and then somebody joins the dots. */
+const LEGEND_AT = [164, 2]
+const LEGEND = [[52, 1], [43, 6], [35, 3], [33, 11], [25, 18], [20, 27], [6, 31], [19, 32], [36, 31], [43, 32], [42, 20], [46, 11], [53, 6]].map(([x, y]) => [x + LEGEND_AT[0], y + LEGEND_AT[1]])
+const LEGEND_LINES = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [8, 9], [9, 10], [10, 11], [11, 12], [12, 1]]
 
-const blank = () => new Map()
-const dot = (canvas, x, y, color) => {
-  if (x >= 0 && y >= 0 && x < WIDTH && y < HEIGHT) canvas.set(y * WIDTH + x, color)
+const round = number => Math.round(number * 10_000) / 10_000
+const hold = (frame, times) => Array(times).fill(frame)
+const lengthOf = film => film.reduce((sum, [, ms]) => sum + ms, 0)
+
+// ---- What the wolf can do; a film is a list of `[picture, milliseconds]` ------------------------------------------
+
+const film = (scene, frames, ms) => frames.map(frame => [`${scene}:${frame}`, ms])
+const whole = scene => film(scene, playOf(scene).steps, playOf(scene).stepMs)
+const LOUD = [2, 3, 4, 5]
+const WAG = [1, 2, 1, 0, 1, 2, 1]
+const ACTS = {
+  arrive: film('rest', [...hold(0, 7), ...WAG, 0], 130),
+  howl: film('howl', [0, 1, ...LOUD, ...LOUD, ...LOUD, 1, 0, 0, 1, ...LOUD, ...LOUD, ...LOUD, ...LOUD, 1, 0], 150),
+  breathe: film('rest', [...hold(0, 8), 3, 0, 0, 0], 130),
+  wag: film('rest', [...hold(0, 6), ...WAG, ...hold(0, 6)], 130),
+  // The little star of this scene is left out: larger things happen in this sky.
+  look: film('wish', [...hold(7, 26), 8, ...hold(7, 26), 8, 7, 8, ...hold(7, 10)], 130),
+  glance: film('wish', [...hold(7, 18), 8, ...hold(7, 5)], 130),
+  stare: film('wish', [...hold(7, 12), 8, ...hold(7, 9)], 130),
+  bark: film('bark', [0, 1, 1, 0, 2, 0, 1, 1, 0, 2, 0, 1, 1, 0, 1, 1, 0], 130),
+  watch: film('rest', [...hold(0, 14), 3, ...hold(0, 18), 3, 0, 3, ...hold(0, 12)], 130),
+  chase: whole('chase'),
+  stretch: whole('stretch'),
+  wink: whole('wink'),
+  yawn: film('rest', [...hold(0, 6), 4, 4, 5, ...hold(6, 6), 5, 4, ...hold(0, 9)], 130),
 }
-const row = (canvas, x, y, w, color) => {
-  for (let i = 0; i < w; i++) dot(canvas, x + i, y, color)
-}
-const lay = (canvas, rects, [dx, dy]) => {
-  for (const { x, y, w, h, color } of rects) for (let i = 0; i < h; i++) row(canvas, x + dx, y + dy + i, w, color)
-  return canvas
+const STORIES = {
+  legend: ['arrive', 'howl', 'breathe', 'look', 'wag', 'watch', 'chase', 'wink', 'yawn'],
+  visitors: ['arrive', 'howl', 'breathe', 'glance', 'stare', 'bark', 'glance', 'wag', 'look', 'stretch', 'wink', 'breathe'],
+  fireworks: ['arrive', 'howl', 'glance', 'wag', 'look', 'howl', 'chase', 'wink', 'watch'],
 }
 
-/** One path for each colour, of rectangles as large as they come. */
-function paths(canvas) {
-  const left = new Map(canvas)
-  const byColor = new Map()
-  for (const start of [...canvas.keys()].sort((a, b) => a - b)) {
-    const color = left.get(start)
-    if (color === undefined) continue
-    const [x, y] = [start % WIDTH, Math.floor(start / WIDTH)]
-    let w = 1
-    while (x + w < WIDTH && left.get(start + w) === color) w++
-    const isSame = down => Array.from({ length: w }, (_, i) => left.get(start + down * WIDTH + i)).every(one => one === color)
-    let h = 1
-    while (isSame(h)) h++
-    for (let down = 0; down < h; down++) for (let i = 0; i < w; i++) left.delete(start + down * WIDTH + i)
-    byColor.set(color, `${byColor.get(color) ?? ''}M${x} ${y}h${w}v${h}h-${w}z`)
+function drawnWolf(key, season) {
+  const [scene, frame] = key.split(':')
+  if (scene !== 'bark') return lay(blank(), frameOf(scene, Number(frame), '', season), WOLF)
+  // Turned towards the visitors, and not amused. The place behind him comes from a scene in which he looks that way.
+  const beat = Number(frame)
+  const pose = { dy: beat === 1 ? -1 : 0, head: { angle: beat === 2 ? -8 : -26 - beat * 4, dx: -1, dy: 2 }, ears: 'back', isMouthOpen: beat < 2, tail: 26 + beat * 6 }
+  const own = wolfBlank()
+  drawWolf(pose).forEach((color, i) => (own[i] = color))
+  if (beat === 1) {
+    const { x, y } = muzzleOf(pose)
+    howlRings(own, x, y, 0)
   }
-  return [...byColor].map(([color, d]) => `<path fill="${color}" d="${d}"/>`).join('')
+  const canvas = nightOf(season)
+  return lay(canvas, toRects(mirrored(own, AROUND)), WOLF)
+}
+const AROUND = 104
+const nights = new Map()
+/** The moon and the rock without him: every pixel that he leaves free in one pose or another. */
+function nightOf(season) {
+  if (!nights.has(season)) {
+    const canvas = blank()
+    // While he comes up from behind the rock there is nobody in front of the moon.
+    const him = new Set(['#0a0a0c', ...drawWolf({}).filter(Boolean)])
+    for (const key of ['wish:7', 'rest:0', 'stretch:3', 'sleep:0']) {
+      const [scene, frame] = key.split(':')
+      for (const [i, color] of lay(blank(), frameOf(scene, Number(frame), '', season), WOLF)) if (!canvas.has(i) && !him.has(color)) canvas.set(i, color)
+    }
+    nights.set(season, canvas)
+  }
+  return new Map(nights.get(season))
 }
 
 // ---- The landscape ------------------------------------------------------------------------------------------------
 
-/** Always the same chance, so that every build gives the same sky. */
-let seed = 11
-const chance = () => {
-  seed = (seed * 16807) % 2147483647
-  return seed / 2147483647
-}
-
 const SKY = ['#0d1117', '#10151d', '#141a23', '#19202a']
-const STARS = ['#4b535e', '#79828e', '#c9d1d9']
+const HILLS = [[34, 44, 0.62], [104, 47, 0.55], [176, 40, 0.6], [268, 46, 0.6]]
+const PINES_FAR = [[6, 20], [21, 17], [34, 21], [49, 17], [64, 22], [79, 16], [94, 19], [108, 14], [120, 11]]
+const PINES = [[0, 28], [14, 25], [28, 18], [41, 27], [57, 17], [72, 24], [87, 14], [101, 18]]
 
-function sky() {
+function land(weather) {
   const canvas = blank()
-  for (let y = 0; y < HEIGHT; y++) row(canvas, 0, y, WIDTH, SKY[Math.min(3, Math.floor(y / 19))])
-  return canvas
-}
-
-function hills(canvas) {
-  for (const [middle, top, slope] of [[34, 44, 0.62], [104, 47, 0.55], [176, 40, 0.6], [268, 46, 0.6]]) {
+  const hasSnow = weather === 'winter' || weather === 'newyear'
+  for (const [middle, top, slope] of HILLS) {
     for (let x = 0; x < WIDTH; x++) {
       const from = Math.round(top + Math.abs(x - middle) * slope + ((x * 7) % 5) * 0.4)
       for (let y = from; y < GROUND; y++) dot(canvas, x, y, '#1d2530')
       if (x >= middle && from < GROUND) dot(canvas, x, from, '#333d4a')
+      // Snow lies on the tops, further down in some places than in others.
+      const cap = hasSnow ? 7 - Math.abs(x - middle) * 0.45 + ((x * 5) % 4) : 0
+      for (let k = 0; k < cap && from + k < GROUND; k++) dot(canvas, x, from + k, x >= middle ? '#aab2bd' : '#6b7480')
     }
   }
-}
-
-function pine(canvas, middle, tall, fill, rim) {
-  for (let k = 0; k < tall; k++) {
-    const half = Math.round(Math.floor(k * 0.17) + (k % 6) * 0.6)
-    row(canvas, middle - half, GROUND - tall + k, 2 * half + 1, fill)
-    dot(canvas, middle + half, GROUND - tall + k, rim)
+  const pine = ([middle, tall], fill, rim, snow) => {
+    for (let k = 0; k < tall; k++) {
+      const half = Math.round(Math.floor(k * 0.17) + (k % 6) * 0.6)
+      const y = GROUND - tall + k
+      row(canvas, middle - half, y, 2 * half + 1, fill)
+      dot(canvas, middle + half, y, rim)
+      if (hasSnow && (k % 6 > 3 || k < 2)) row(canvas, middle + (k < 2 ? 0 : 1), y, Math.max(1, half - (k % 6 === 4 ? 0 : 1)), snow)
+    }
   }
-}
-
-function forest(canvas) {
-  for (const [x, tall] of [[6, 20], [21, 17], [34, 21], [49, 17], [64, 22], [79, 16], [94, 19], [108, 14], [120, 11]]) pine(canvas, x, tall, '#121820', '#34404d')
-  for (const [x, tall] of [[0, 28], [14, 25], [28, 18], [41, 27], [57, 17], [72, 24], [87, 14], [101, 18]]) pine(canvas, x, tall, '#090c10', '#69727e')
-}
-
-function ground(canvas) {
-  row(canvas, 0, GROUND, WIDTH, '#9a9aa4')
+  for (const tree of PINES_FAR) pine(tree, '#121820', '#34404d', '#4b5663')
+  for (const tree of PINES) pine(tree, '#090c10', '#69727e', '#c9d1d9')
+  row(canvas, 0, GROUND, WIDTH, hasSnow ? '#f4f4f7' : '#9a9aa4')
   for (let y = GROUND + 1; y < HEIGHT; y++) row(canvas, 0, y, WIDTH, y < 78 ? '#4b4b53' : '#33333a')
-  for (const x of [18, 64, 111, 150]) for (let k = 0; k < 5; k++) dot(canvas, x + k, 76 + k, '#25252b')
+  if (hasSnow) for (let x = 0; x < WIDTH; x++) for (let k = 0; k < 2 + Math.round(1.3 + Math.sin(x * 0.21) + Math.sin(x * 0.083) * 1.2); k++) dot(canvas, x, GROUND + 1 + k, k > 1 ? '#b4b4bd' : '#e4e4ea')
+  for (const x of [18, 64, 111, 150]) for (let k = 0; k < 4; k++) dot(canvas, x + k, 79 + k, '#25252b')
+  return canvas
 }
 
-const LETTERS = {
-  V: ['10001', '10001', '10001', '10001', '10001', '01010', '00100'],
-  O: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
-  R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
-  T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
-  E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
-  X: ['10001', '10001', '01010', '00100', '01010', '10001', '10001'],
-  J: ['00111', '00010', '00010', '00010', '00010', '10010', '01100'],
-}
-const NAME_AT = [14, 14]
-
-function name(canvas) {
-  for (const shade of [1, 0]) {
-    ;[...NAME].forEach((letter, i) =>
-      LETTERS[letter].forEach((line, y) =>
-        [...line].forEach((bit, x) => {
-          if (bit === '0') return
-          const color = shade ? '#4b535e' : y < 4 ? '#f0f3f6' : '#c2c7cf'
-          for (let k = 0; k < 3; k++) row(canvas, NAME_AT[0] + i * 18 + x * 3 + shade, NAME_AT[1] + y * 3 + k + shade, 3, color)
-        }),
-      ),
-    )
-  }
-}
-
-// ---- What happens, step by step -----------------------------------------------------------------------------------
-
-/** A film is a list of `[picture, milliseconds]`. */
-const filmOf = scene => playOf(scene).steps.map(frame => [`${scene}:${frame}`, playOf(scene).stepMs])
-const lengthOf = film => film.reduce((sum, [, ms]) => sum + ms, 0)
-
-// The howl comes early: whoever opens the page looks at it for a few seconds only.
-const frames = (scene, list) => list.map(frame => [`${scene}:${frame}`, 130])
-const hold = (frame, times) => Array(times).fill(frame)
-const wag = [1, 2, 1, 0, 1, 2, 1]
-const arrival = frames('rest', [...hold(0, 9), ...wag, ...hold(0, 4)])
-const pause = frames('rest', [...hold(0, 14), 3, ...hold(0, 12), 3, 0, 3, ...hold(0, 6)])
-const yawn = frames('rest', [...hold(0, 14), 4, 4, 5, ...hold(6, 6), 5, 4, ...hold(0, 16), ...wag, ...hold(0, 8)])
-// He sits down for the falling star. The little star of the scene itself is left out: a larger one crosses this sky.
-const wish = filmOf('wish').map(([key, ms]) => [/:[1-6]$/.test(key) ? 'wish:7' : key, ms])
-const loud = [2, 3, 4, 5]
-const howl = [0, 1, ...loud, ...loud, ...loud, 1, 0, 0, 1, ...loud, ...loud, ...loud, ...loud, 1, 0].map(frame => [`howl:${frame}`, 150])
-const wolfFilm = [...arrival, ...howl, ...pause, ...wish, ...yawn]
-const LOOP = lengthOf(wolfFilm)
-
-const howlAt = lengthOf(arrival)
-const howlEnd = howlAt + lengthOf(howl)
-const wishAt = howlEnd + lengthOf(pause)
-
-/** The pups follow him, each a little later than the other. */
-function pupFilm(place) {
-  const STEP = 200
-  const late = 350 + place * 250
-  return Array.from({ length: Math.ceil(LOOP / STEP) }, (_, i) => {
-    const ms = i * STEP
-    const own = i + place * 7
-    const beat = own % 4 < 2
-    const pose = ms >= howlAt + late && ms < howlEnd + place * 200 ? ['howl', (i + place) % 4 < 2]
-      : ms >= wishAt + 500 && ms < wishAt + lengthOf(wish) ? ['look', beat]
-      : own % 26 > 20 ? ['scratch', own % 2 === 0]
-      : ['work', own % 26 < 9 && beat]
-    return [`${pose[0]}:${pose[1]}`, Math.min(STEP, LOOP - ms)]
-  })
-}
-
-const round = number => Math.round(number * 10_000) / 10_000
-
-/** Shows a thing at the times in `spans`, and hides it for the rest of the loop. */
-function shownAt(spans) {
-  const times = []
-  const values = []
-  const set = (at, value) => {
-    if (values.at(-1) === value) return
-    if (times.at(-1) === at) values[values.length - 1] = value
-    else {
-      times.push(at)
-      values.push(value)
+function nameOn(canvas, letters = [...NAME].map((_, i) => i), isLit = false) {
+  for (const shade of isLit ? [0] : [1, 0]) {
+    for (const i of letters) {
+      LETTERS[NAME[i]].forEach((bits, y) => [...bits].forEach((bit, x) => {
+        if (bit === '0') return
+        const color = isLit ? '#ffffff' : shade ? '#4b535e' : y < 4 ? '#e3e7ec' : '#aeb5bf'
+        for (let k = 0; k < 3; k++) row(canvas, NAME_AT[0] + i * 18 + x * 3 + shade, NAME_AT[1] + y * 3 + k + shade, 3, color)
+      }))
     }
   }
-  set(0, 'none')
-  for (const [from, to] of spans) {
-    set(round(from / LOOP), 'inline')
-    if (to < LOOP) set(round(to / LOOP), 'none')
-  }
-  return `<animate attributeName="display" calcMode="discrete" dur="${LOOP}ms" repeatCount="indefinite" keyTimes="${times.join(';')}" values="${values.join(';')}"/>`
+  return canvas
 }
-
-/** A film as SVG: what is the same in every picture once, and per picture only the rest. */
-function played(id, film, draw, still) {
-  const spans = new Map()
-  let ms = 0
-  for (const [key, lasts] of film) {
-    const own = spans.get(key) ?? spans.set(key, []).get(key)
-    if (own.at(-1)?.[1] === ms) own.at(-1)[1] = ms + lasts
-    else own.push([ms, ms + lasts])
-    ms += lasts
-  }
-  if (!spans.has(still)) spans.set(still, [])
-  const pictures = new Map([...spans.keys()].map(key => [key, draw(key)]))
-  const [first, ...others] = pictures.values()
-  const same = new Map([...first].filter(([i, color]) => others.every(other => other.get(i) === color)))
-  const name = key => `${id}-${key.replace(':', '-')}`
-  const defs = [...pictures].map(([key, picture]) => `<g id="${name(key)}">${paths(new Map([...picture].filter(([i]) => !same.has(i))))}</g>`)
-  return {
-    defs: defs.join(''),
-    same: paths(same),
-    move: [...spans].filter(([, own]) => own.length > 0).map(([key, own]) => `<use href="#${name(key)}" display="none">${shownAt(own)}</use>`).join(''),
-    still: `<use href="#${name(still)}"/>`,
-  }
-}
-
-// ---- The sky at night ---------------------------------------------------------------------------------------------
-
 const isNearName = (x, y) => x > NAME_AT[0] - 4 && x < NAME_AT[0] + NAME.length * 18 + 2 && y > NAME_AT[1] - 3 && y < NAME_AT[1] + 25
+const isNearLegend = (x, y) => x > LEGEND_AT[0] && x < LEGEND_AT[0] + 60 && y < 38
 
-function stars(canvas) {
-  const twinkling = []
-  for (let i = 0; i < 85; i++) {
-    const [x, y, kind] = [Math.floor(chance() * WIDTH), Math.floor(chance() * 46), Math.floor(chance() * 3)]
-    if (isNearName(x, y)) continue
-    if (i % 4 !== 0) dot(canvas, x, y, STARS[kind])
-    else twinkling.push(twinkle(`<path fill="#c9d1d9" d="M${x} ${y}h1v1h-1z"/>`, '1;.25;1'))
+// ---- One banner ---------------------------------------------------------------------------------------------------
+
+function banner(season, story) {
+  const weather = weatherOn(season)
+  const acts = STORIES[story]
+  const wolfFilm = acts.flatMap(act => ACTS[act])
+  const LOOP = lengthOf(wolfFilm)
+  /** When an act begins, and when it ends; the `nth` time it is on. */
+  const when = (act, nth = 0) => {
+    let ms = 0
+    for (const one of acts) {
+      if (one === act && nth-- === 0) return [ms, ms + lengthOf(ACTS[one])]
+      ms += lengthOf(ACTS[one])
+    }
+    return undefined
   }
-  // The large ones shine now and then.
-  for (const [x, y] of [[170, 9], [120, 6], [6, 40], [266, 15], [216, 20]]) {
-    dot(canvas, x, y, '#e6e9ee')
-    twinkling.push(twinkle(`<path fill="#79828e" d="M${x - 1} ${y}h1v1h-1zM${x + 1} ${y}h1v1h-1zM${x} ${y - 1}h1v1h-1zM${x} ${y + 1}h1v1h-1z"/>`, '1;0;1'))
+  /** Always the same chance, so that every build gives the same sky. */
+  let seed = 11
+  const chance = (from = 0, to = 1) => {
+    seed = (seed * 16807) % 2147483647
+    return from + (seed / 2147483647) * (to - from)
   }
-  return twinkling.join('')
-}
 
-const twinkle = (shape, values) =>
-  `<g>${shape}<animate attributeName="opacity" values="${values}" dur="${round(2.4 + chance() * 4)}s" begin="-${round(chance() * 6)}s" repeatCount="indefinite"/></g>`
+  // -- Ways to move --
 
-/** Crosses the open sky between the name and the moon, a pixel step at a time. */
-function fallingStar() {
-  const STEPS = 16
-  const from = wishAt + 900
-  return Array.from({ length: STEPS }, (_, i) => {
+  const defs = new Map()
+  /** A drawing from the defs, put there the first time. */
+  const use = (name, draw, more = '') => {
+    if (!defs.has(name)) defs.set(name, draw())
+    return `<use href="#${name}"${more}/>`
+  }
+  const thing = art => use(`s-${art}`, () => sprite(art))
+  const at = (x, y, what) => `<g transform="translate(${x} ${y})">${what}</g>`
+  /** Standing with its feet on a row, in the middle of `x`. */
+  const stand = (art, x, feet = GROUND) => at(x - Math.floor(sizeOf(art)[0] / 2), feet - sizeOf(art)[1], thing(art))
+
+  function shownAt(spans) {
+    const times = []
+    const values = []
+    const set = (ms, value) => {
+      if (values.at(-1) === value) return
+      if (times.at(-1) === ms) values[values.length - 1] = value
+      else {
+        times.push(ms)
+        values.push(value)
+      }
+    }
+    set(0, 'none')
+    for (const [from, to] of spans) {
+      set(round(Math.max(0, from) / LOOP), 'inline')
+      if (to < LOOP) set(round(to / LOOP), 'none')
+    }
+    return `<animate attributeName="display" calcMode="discrete" dur="${LOOP}ms" repeatCount="indefinite" keyTimes="${times.join(';')}" values="${values.join(';')}"/>`
+  }
+  const during = (spans, what) => `<g display="none">${what}${shownAt(spans)}</g>`
+  /** A browser drops a whole movement when its times are out of order, and does not say so. */
+  const inOrder = list => {
+    if (list.some(([ms], i) => ms > LOOP || (i > 0 && ms < list[i - 1][0]))) throw new Error(`${season} ${story}: times out of order: ${list.map(([ms]) => Math.round(ms))}`)
+    return list
+  }
+  /** Along `[ms, x, y]`, once in every loop. */
+  const along = (points, what) => {
+    const list = [...points]
+    if (list[0][0] > 0) list.unshift([0, list[0][1], list[0][2]])
+    if (list.at(-1)[0] < LOOP) list.push([LOOP, list.at(-1)[1], list.at(-1)[2]])
+    inOrder(list)
+    return `<g>${what}<animateTransform attributeName="transform" type="translate" dur="${LOOP}ms" repeatCount="indefinite" keyTimes="${list.map(([ms]) => round(ms / LOOP)).join(';')}" values="${list.map(([, x, y]) => `${x} ${y}`).join(';')}"/></g>`
+  }
+  const travel = (points, what) => during([[points[0][0], points.at(-1)[0]]], along(points, what))
+  /** On and on, at a pace of its own and somewhere halfway already. */
+  const drift = (seconds, points, what) =>
+    `<g>${what}<animateTransform attributeName="transform" type="translate" dur="${round(seconds)}s" begin="-${round(chance(0, seconds))}s" repeatCount="indefinite" values="${points.map(([x, y]) => `${round(x)} ${round(y)}`).join(';')}"/></g>`
+  const glow = (seconds, values, what) => `<g>${what}<animate attributeName="opacity" dur="${round(seconds)}s" begin="-${round(chance(0, seconds))}s" repeatCount="indefinite" values="${values}"/></g>`
+  const fade = (points, what) => {
+    const list = inOrder([[0, 0], ...points, [LOOP, 0]])
+    return `<g opacity="0">${what}<animate attributeName="opacity" dur="${LOOP}ms" repeatCount="indefinite" keyTimes="${list.map(([ms]) => round(ms / LOOP)).join(';')}" values="${list.map(([, value]) => value).join(';')}"/></g>`
+  }
+  /** Pictures in turn, each as long as the others. */
+  const flip = (ms, whats) =>
+    whats.map((what, i) => `<g display="${i ? 'none' : 'inline'}">${what}<animate attributeName="display" calcMode="discrete" dur="${ms * whats.length}ms" repeatCount="indefinite" values="${whats.map((_, k) => (k === i ? 'inline' : 'none')).join(';')}"/></g>`).join('')
+  const pixels = (color, list) => `<path fill="${color}" d="${list.map(([x, y, w = 1, h = 1]) => `M${x} ${y}h${w}v${h}h-${w}z`).join('')}"/>`
+
+  /** A film as SVG: what is the same in every picture once, and per picture only the rest. */
+  function played(id, list, draw, still) {
+    const spans = new Map()
+    let ms = 0
+    for (const [key, lasts] of list) {
+      const own = spans.get(key) ?? spans.set(key, []).get(key)
+      if (own.at(-1)?.[1] === ms) own.at(-1)[1] = ms + lasts
+      else own.push([ms, ms + lasts])
+      ms += lasts
+    }
+    if (!spans.has(still)) spans.set(still, [])
+    const pictures = new Map([...spans.keys()].map(key => [key, draw(key)]))
+    const [first, ...others] = pictures.values()
+    const same = new Map([...first].filter(([i, color]) => others.every(other => other.get(i) === color)))
+    const picture = key => use(`${id}-${key.replaceAll(':', '-')}`, () => paths(new Map([...pictures.get(key)].filter(([i]) => !same.has(i)))))
+    return { same: paths(same), move: [...spans].filter(([, own]) => own.length > 0).map(([key, own]) => during(own, picture(key))).join(''), still: picture(still) }
+  }
+
+  const back = blank()
+  for (let y = 0; y < HEIGHT; y++) row(back, 0, y, WIDTH, SKY[Math.min(3, Math.floor(y / 19))])
+  const sky = []
+  const middle = []
+  const front = []
+  const still = []
+
+  // -- Stars --
+
+  for (let i = 0; i < 90; i++) {
+    const [x, y, kind] = [Math.floor(chance(0, WIDTH)), Math.floor(chance(0, 46)), Math.floor(chance(0, 3))]
+    if (isNearName(x, y) || isNearLegend(x, y)) continue
+    if (i % 4 !== 0) dot(back, x, y, ['#4b535e', '#79828e', '#c9d1d9'][kind])
+    else sky.push(glow(chance(2.4, 6.4), '1;.25;1', pixels('#c9d1d9', [[x, y]])))
+  }
+  for (const [x, y] of [[120, 6], [6, 40], [266, 15], [232, 9]]) {
+    dot(back, x, y, '#e6e9ee')
+    sky.push(glow(chance(2.4, 6.4), '1;0;1', pixels('#79828e', [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]])))
+  }
+  const hasLegend = story !== 'fireworks'
+  if (hasLegend) LEGEND.forEach(([x, y], i) => dot(back, x, y, i % 3 ? '#79828e' : '#aeb5bf'))
+
+  // -- The howl: the moon shines brighter, the name lights up, and from the mountains comes an answer --
+
+  const howls = [when('howl'), when('howl', 1)].filter(Boolean)
+  for (const [from] of howls) {
+    for (const [i, r] of [24, 28, 33].entries()) {
+      const ring = Array.from({ length: 90 }, (_, k) => (k * Math.PI) / 45).filter((_, k) => k % (i + 2) === 0).map(turn => [Math.round(MOON[0] + Math.cos(turn) * r), Math.round(MOON[1] + Math.sin(turn) * r)]).filter(([, y]) => y < GROUND)
+      const beats = [450, 3000].flatMap(start => [[from + start + i * 160, 0], [from + start + i * 160 + 200, 1 - i * 0.25], [from + start + i * 160 + 1500, 0]])
+      sky.push(fade(beats, pixels('#8e98a5', ring)))
+    }
+    ;[...NAME].forEach((_, i) => {
+      const lit = [600, 3150].map(start => from + start + (NAME.length - i) * 70)
+      middle.push(during(lit.map(ms => [ms, ms + 260]), use(`n-${i}`, () => paths(nameOn(blank(), [i], true)))))
+    })
+    for (const [i, [x, y]] of [[176, 40], [104, 47], [34, 44]].entries()) middle.push(fade([[from + 1500 + i * 500, 0], [from + 1900 + i * 500, 1], [from + 6200, 1], [from + 6900, 0]], stand('echo', x, y + 1)))
+    middle.push(during([[from + 900, from + 2400], [from + 2550, from + 6000]], pixels('#e6e9ee', [[39, 67], [42, 67]])))
+  }
+  middle.push(during([[LOOP - 6500, LOOP - 4800], [LOOP - 4650, LOOP - 2500]], pixels('#e6e9ee', [[70, 69], [73, 69]])))
+
+  // -- The owl in the highest pine --
+
+  middle.push(at(70, 45, [
+    during([[0, LOOP * 0.2], [LOOP * 0.2 + 180, LOOP * 0.38], [LOOP * 0.52, LOOP * 0.7], [LOOP * 0.7 + 180, LOOP]], thing('owl')),
+    during([[LOOP * 0.2, LOOP * 0.2 + 180], [LOOP * 0.7, LOOP * 0.7 + 180]], thing('owlShut')),
+    during([[LOOP * 0.38, LOOP * 0.52]], thing('owlAside')),
+  ].join('')))
+
+  // -- What the pups do; each a little later than the other --
+
+  const pupLift = []
+  const pupPose = (place, ms) => {
+    const own = Math.floor(ms / 200) + place * 7
+    const beat = own % 4 < 2
+    const isIn = (act, nth, late = 0, more = 0) => {
+      const span = when(act, nth)
+      return span !== undefined && ms >= span[0] + late && ms < span[1] + more
+    }
+    if (isIn('howl', 0, 350 + place * 250, place * 200) || isIn('howl', 1, 350 + place * 250, place * 200)) return ['howl', own % 4 < 2]
+    if (story === 'visitors' && place === 0) {
+      const [from] = when('glance')
+      const [, end] = when('bark')
+      if (ms >= from + 1900 && ms < end - 200) return ['scratch', own % 2 === 0]
+      if (ms >= end + 200 && ms < end + 1500) return ['hop', true]
+    }
+    if (isIn('wink', 0)) return ['hop', own % 2 === 0]
+    if (isIn('look', 0, 500) || isIn('watch', 0) || isIn('glance', 0, 400) || isIn('stare', 0) || isIn('bark', 0)) return ['look', beat]
+    return own % 26 > 20 ? ['scratch', own % 2 === 0] : ['work', own % 26 < 9 && beat]
+  }
+  const pupFilm = place => Array.from({ length: Math.ceil(LOOP / 200) }, (_, i) => [pupPose(place, i * 200).join(':'), Math.min(200, LOOP - i * 200)])
+
+  // -- The legend: somebody joins the dots --
+
+  const drawLegend = share => {
     const canvas = blank()
-    const [x, y] = [230 - i * 4, 2 + Math.round(i * 1.7)]
-    const tail = Math.min(i + 2, STEPS - i + 1, 9)
-    for (let k = tail * 2 - 1; k >= 0; k--) dot(canvas, x + k, y - Math.round(k * 0.43), k < 2 ? '#f4f4f7' : k < tail ? '#9aa2ad' : '#4b535e')
-    return `<g display="none">${paths(canvas)}${shownAt([[from + i * 60, from + (i + 1) * 60]])}</g>`
+    LEGEND_LINES.slice(0, share).forEach(([a, b]) => line(canvas, LEGEND[a], LEGEND[b], i => (i % 2 ? undefined : '#8fa3bd')))
+    LEGEND.forEach(([x, y]) => {
+      for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) dot(canvas, x + ox, y + oy, '#5f7088')
+    })
+    LEGEND.forEach(([x, y]) => dot(canvas, x, y, '#ffffff'))
+    return paths(canvas)
+  }
+  if (story === 'legend') {
+    const [from, to] = when('look')
+    LEGEND_LINES.forEach(([a, b], i) => {
+      const canvas = blank()
+      line(canvas, LEGEND[a], LEGEND[b], k => (k % 2 ? undefined : '#8fa3bd'))
+      sky.push(fade([[from + 400 + i * 200, 0], [from + 520 + i * 200, 1], [to + 1200, 1], [to + 2600, 0]], paths(canvas)))
+    })
+    sky.push(fade([[from + 100, 0], [from + 700, 1], [to + 1400, 1], [to + 2800, 0]], use('legend-stars', () => drawLegend(0))))
+    // Complete: it shines for a moment, and has an eye.
+    sky.push(fade([[from + 3200, 0], [from + 3500, 1], [from + 4300, 0], [from + 4700, 0.8], [from + 5500, 0]], pixels('#ffffff', LEGEND.flatMap(([x, y]) => [[x - 1, y - 1, 3, 3], [x - 2, y, 5, 1], [x, y - 2, 1, 5]]))))
+    const [ex, ey] = [LEGEND_AT[0] + 40, LEGEND_AT[1] + 8]
+    sky.push(during([[from + 3400, from + 5600], [from + 5760, to + 1400]], pixels('#ffe08a', [[ex, ey, 2, 1]])))
+  }
+  if (hasLegend) still.push(drawLegend(LEGEND_LINES.length))
+
+  // -- The rabbit crosses in front of everybody, and stops to look --
+
+  const runRabbit = (from, feet, carried) => {
+    const sit = thing('rabbitSit')
+    const hopping = flip(130, [thing('rabbitHop'), at(0, -2, thing('rabbitHop'))])
+    const rest1 = from + 1900
+    const rest2 = rest1 + 1300
+    const end = rest2 + 2600
+    const top = feet - 7
+    const load = carried ? at(-4, 1, thing(carried)) : ''
+    front.push(travel([[from, -10, top], [rest1, 112, top], [rest2, 112, top], [end, 284, top]], during([[from, rest1], [rest2, end]], hopping) + during([[rest1, rest2]], sit) + load))
+  }
+  if (when('watch')) runRabbit(when('watch')[0], 82, season === 'easter' ? 'egg' : undefined)
+  if (season === 'animals') {
+    runRabbit(800, 82)
+    front.push(drift(26, [[-14, 76], [290, 76]], thing('hedgehog')))
+  }
+
+  // -- The visitors: they take a fancy to the smallest one, until the wolf has his say --
+
+  if (story === 'visitors') {
+    const [from] = when('glance')
+    const [, end] = when('bark')
+    const [x, y] = [150, 9]
+    const lights = flip(170, [thing('ufo'), thing('ufoBlink')])
+    front.push(travel([[from - 300, 290, 2], [from + 700, 176, 14], [from + 1200, x, y], [from + 1800, x, y + 1], [from + 2400, x, y - 1], [end - 1300, x, y], [end - 1100, x + 2, y], [end - 1000, x - 2, y + 1], [end - 900, x + 2, y], [end - 800, x - 1, y + 1], [end - 700, x + 2, y], [end - 200, x, y], [end + 250, 60, 4], [end + 700, -24, -9]], lights))
+    const beam = Array.from({ length: GROUND - y - 7 }, (_, k) => [x + 6 - Math.floor(k / 9), y + 7 + k, 7 + 2 * Math.floor(k / 9), 1])
+    front.push(during([[from + 1400, end - 250]], glow(0.24, '.34;.2;.34', pixels('#d7f5ff', beam))))
+    // Up he goes; and down again, in a hurry.
+    pupLift.push([from + 1900, 0], [from + 3300, -16], [from + 4200, -12], [end - 1300, -19], [end - 260, -15], [end - 40, 0], [end + 60, -3], [end + 180, 0])
+    // Later on it rains stars.
+    const [rain] = when('look')
+    for (let i = 0; i < 9; i++) {
+      const [start, sx, sy] = [rain + 500 + i * 560 + chance(0, 200), chance(175, 285), chance(-6, 8)]
+      const trail = use('meteor', () => {
+        const canvas = blank()
+        for (let k = 13; k >= 0; k--) dot(canvas, k, 13 - Math.round(k * 0.45), k < 2 ? '#ffffff' : k < 6 ? '#aeb5bf' : '#4b535e')
+        return paths(canvas)
+      })
+      sky.push(travel([[start, round(sx), round(sy - 13)], [start + 620, round(sx - 62), round(sy + 15)]], trail))
+    }
+  }
+
+  // -- Fireworks --
+
+  const burst = (key, wide, age) => use(`b-${key}-${age}`, () => {
+    // Drawn in the middle of the canvas, and moved into place where it is used.
+    const canvas = blank()
+    const arms = wide > 12 ? 20 : 14
+    const far = wide * (1 - (1 - age / 9) ** 2.4)
+    for (let i = 0; i < arms; i++) {
+      const turn = (i * 2 * Math.PI) / arms
+      const own = far * (i % 2 ? 0.68 : 1)
+      const put = (r, color) => dot(canvas, Math.round(140 + Math.cos(turn) * r), Math.round(42 + Math.sin(turn) * r + age * age * 0.05), color)
+      if (age > 7 && (i + age) % 2) continue
+      if (age < 7) put(own * 0.55, 'currentColor')
+      if (age < 8) put(own * 0.8, 'currentColor')
+      put(own, age < 6 ? '#ffffff' : 'currentColor')
+    }
+    if (age < 2) for (const [ox, oy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) dot(canvas, 140 + ox, 42 + oy, '#ffffff')
+    return paths(canvas)
+  })
+  const fire = (ms, x, y, wide, color) => {
+    sky.push(travel([[ms - 520, x, 60], [ms, x, y]], pixels('#ffe08a', [[0, 0, 1, 2]]) + pixels('#8e8e98', [[0, 3], [0, 6]])))
+    sky.push(`<g transform="translate(${x - 140} ${y - 42})" color="${color}">${Array.from({ length: 10 }, (_, age) => during([[ms + age * 95, ms + (age + 1) * 95]], burst(wide, wide, age))).join('')}</g>`)
+  }
+  if (story === 'fireworks') {
+    const COLORS = season === 'independence' ? ['#ff5d62', '#f4f4f7', '#5b9dff'] : ['#ffb224', '#ff6b81', '#5b9dff', '#7de0c3', '#c9a2ff']
+    const PLACES = [[172, 14], [206, 20], [262, 13], [186, 28], [228, 10], [164, 30], [270, 24], [212, 8], [60, 7], [118, 8]]
+    const YEAR = season === 'newyear' ? [6200, 14500] : undefined
+    let nth = 0
+    for (let ms = 700; ms < LOOP - 1100; ms += 260 + Math.round(chance(0, 260))) {
+      const [x, y] = PLACES[Math.floor(chance(0, PLACES.length))]
+      // The year has the open sky to itself for a while.
+      const isTaken = YEAR && ms > YEAR[0] - 900 && ms < YEAR[1] && x > 150 && x < 240
+      if (!isTaken) fire(ms, x, y, 8 + 3 * Math.floor(chance(0, 4)), COLORS[nth++ % COLORS.length])
+    }
+    if (YEAR) {
+      const [from, to] = YEAR
+      for (const [i, x] of [167, 180, 193, 206].entries()) {
+        fire(from + i * 220, x + 5, 15, 11, '#ffb224')
+        // today.mjs puts the right year in place of these four digits.
+        const digit = `<use href="#d${'2027'[i]}" data-year="${i}"/>`
+        sky.push(at(x, 7, fade([[from + i * 220 + 150, 0], [from + i * 220 + 350, 1], [to, 1], [to + 900, 0]], digit)))
+        still.push(at(x, 7, digit))
+      }
+      DIGITS.forEach((bits, digit) => defs.set(`d${digit}`, pixels('#ffe08a', bits.flatMap((one, y) => [...one].flatMap((bit, x) => (bit === '1' ? [[x * 2, y * 2, 2, 2]] : []))))))
+      const sparks = Array.from({ length: 22 }, () => [Math.floor(chance(164, 220)), Math.floor(chance(4, 25))])
+      sky.push(during([[from + 1200, to]], flip(140, [0, 1, 2].map(turn => pixels('#ffffff', sparks.filter((_, i) => i % 3 === turn))))))
+    }
+  }
+
+  // -- The time of year --
+
+  const flakes = (count, isNear) => Array.from({ length: count }, () => {
+    const x = chance(-4, WIDTH)
+    return drift(chance(isNear ? 7 : 11, isNear ? 11 : 19), [[x, -4], [x + 5, 18], [x - 2, 40], [x + 6, 62], [x + 1, 88]], pixels(isNear ? '#f4f4f7' : '#8e98a5', [[0, 0, 1, 1]]))
   }).join('')
+
+  if (weather === 'winter' || weather === 'newyear') {
+    if (season !== 'independence') {
+      sky.push(flakes(26, false))
+      front.push(flakes(16, true))
+      middle.push(stand('snowman', 177, GROUND + 1))
+    }
+  }
+  if (season === 'winter') {
+    // The northern lights: three curtains that take over from each other.
+    const lights = [0, 1, 2].map(turn => {
+      const canvas = blank()
+      for (let x = 0; x < WIDTH; x++) {
+        const foot = 24 + Math.sin(x * 0.035 + turn * 0.9) * 8 + Math.sin(x * 0.09 + turn * 2) * 3
+        const tall = 13 + Math.sin(x * 0.4 + turn) * 3 + Math.sin(x * 0.13) * 4
+        for (let k = 0; k < tall; k++) {
+          const strength = 1 - k / tall
+          if ((x + k + turn) % 2 && strength < 0.45) continue
+          dot(canvas, x, Math.round(foot - k), strength > 0.75 ? '#2f8f76' : strength > 0.45 ? '#22655c' : '#2c3f66')
+        }
+      }
+      return paths(canvas)
+    })
+    sky.unshift(`<g opacity=".5">${lights.map((light, i) => `<g opacity="0">${light}<animate attributeName="opacity" dur="15s" begin="-${i * 5}s" repeatCount="indefinite" values="0;1;1;0;0;0" keyTimes="0;.25;.4;.65;.8;1"/></g>`).join('')}</g>`)
+  }
+  const isWarm = weather === 'summer' || weather === 'autumn'
+  if (isWarm || season === 'independence') {
+    middle.push(at(172, GROUND - 9, glow(0.9, '.9;1;.9', flip(160, ['fire1', 'fire2', 'fire3', 'fire2'].map(thing)))))
+    for (let i = 0; i < 4; i++) middle.push(drift(chance(1.6, 2.8), [[176, 66], [174 + i, 58], [177 + i, 48]], glow(1.2, '1;.2;1', pixels('#ffb224', [[0, 0]]))))
+  }
+  if (weather === 'autumn') {
+    for (let i = 0; i < 16; i++) {
+      const x = chance(0, WIDTH)
+      front.push(drift(chance(7, 13), [[x, -4], [x + 9, 16], [x - 3, 36], [x + 8, 58], [x + 2, 88]], thing(i % 3 ? 'leaf' : 'leaf2')))
+    }
+    front.push(stand('mushroom', 52, 80), stand('mushroom', 59, 82), stand('mushroom', 146, 82))
+  }
+  if (weather === 'summer') {
+    for (let i = 0; i < 14; i++) {
+      const [x, y] = [chance(4, 170), chance(48, 72)]
+      front.push(drift(chance(6, 12), [[x, y], [x + 9, y - 6], [x + 2, y - 11], [x - 7, y - 4], [x, y]], glow(chance(2, 4), '0;0;1;1;0', pixels('#ffe08a', [[0, 0]]) + `<g opacity=".4">${pixels('#ffe08a', [[-1, 0], [1, 0], [0, -1], [0, 1]])}</g>`)))
+    }
+  }
+  if (weather === '' || weather === 'summer') {
+    for (const x of [10, 47, 83, 118, 152, 268]) front.push(stand('grass', x, 77 + (x % 4)))
+  }
+  if (weather === '') {
+    for (const [i, x] of [22, 34, 66, 98, 131, 142, 180, 274].entries()) front.push(stand(i % 2 ? 'flower' : 'flower2', x, 80 + (i % 3)))
+    for (let i = 0; i < 4; i++) {
+      const [x, y] = [chance(20, 170), chance(48, 66)]
+      front.push(drift(chance(9, 15), [[x, y], [x + 18, y - 8], [x + 34, y + 3], [x + 12, y + 7], [x, y]], flip(180, [thing('moth1'), thing('moth2')])))
+    }
+  }
+
+  // -- Holidays: the small thing on the rock comes with him; here is the rest --
+
+  if (season === 'christmas') {
+    const bulbs = PINES.flatMap(([x, tall]) => Array.from({ length: Math.floor(tall / 4) }, (_, k) => [x + ((k * 5) % 7) - 3, GROUND - tall + 4 + k * 4]).filter(([bx, by]) => bx >= 0 && Math.abs(bx - x) <= Math.floor((by - GROUND + tall) * 0.17) + 1))
+    const COLORS = ['#e5484d', '#ffb224', '#46a758', '#5b9dff']
+    middle.push(flip(600, [0, 1].map(turn => COLORS.map((color, c) => pixels(color, bulbs.filter((_, i) => i % 4 === (c + turn * 2) % 4))).join(''))))
+    front.push(stand('gift', 114, 82), stand('gift2', 124, 82), stand('gift', 60, 81))
+    const from = when('howl')[1]
+    front.push(travel([[from, -40, 6], [from + 2500, 90, 0], [from + 5000, 190, 3], [from + 7200, 290, -8]], flip(200, [thing('sleigh'), at(0, 1, thing('sleigh'))])))
+  }
+  if (season === 'halloween') {
+    for (const [x, feet] of [[24, 82], [112, 81], [142, 83]]) front.push(at(x - 4, feet - 8, flip(380, [thing('pumpkin'), thing('pumpkinLit'), thing('pumpkinLit')])))
+    for (let i = 0; i < 7; i++) {
+      const y = chance(2, 34)
+      front.push(drift(chance(8, 15), [[-12, y], [80, y - 8], [170, y + 9], [292, y - 6]], flip(150, [thing('batUp'), thing('batDown')])))
+    }
+    const from = when('look')[0] + 600
+    middle.push(`<g opacity=".8">${travel([[from, 92, 74], [from + 1500, 95, 50], [from + 3000, 110, 46], [from + 4500, 104, 40], [from + 6000, 118, 20], [from + 7000, 124, -10]], thing('ghost'))}</g>`)
+  }
+  if (season === 'valentine') {
+    for (let i = 0; i < 16; i++) {
+      const x = chance(0, WIDTH)
+      front.push(drift(chance(8, 15), [[x, 90], [x + 6, 60], [x - 4, 34], [x + 5, 10], [x, -9]], thing(i % 3 ? 'heartSmall' : 'heart')))
+    }
+  }
+  if (season === 'easter') for (const [x, feet] of [[28, 82], [56, 80], [89, 83], [112, 81], [160, 82]]) front.push(stand('egg', x, feet))
+  if (season === 'kingsday') {
+    const COLORS = ['#ff8b3e', '#e5484d', '#f4f4f7', '#3f6fd1']
+    const canvas = blank()
+    for (let x = 0; x < WIDTH; x++) {
+      const y = Math.round(2 + Math.sin(((x % 70) / 70) * Math.PI) * 4)
+      dot(canvas, x, y, '#c6c6ce')
+      if (x % 10 === 5) for (let k = 0; k < 5; k++) row(canvas, x - 2 + Math.floor((k + 1) / 2), y + 1 + k, 5 - 2 * Math.floor((k + 1) / 2), COLORS[Math.floor(x / 10) % 4])
+    }
+    front.push(paths(canvas))
+    still.push(paths(canvas))
+    for (let i = 0; i < 26; i++) {
+      const x = chance(0, WIDTH)
+      front.push(drift(chance(6, 11), [[x, -3], [x + 6, 28], [x - 4, 56], [x + 3, 88]], pixels(i % 4 ? '#ff8b3e' : COLORS[i % 3 + 1], [[0, 0, 2, 1]])))
+    }
+  }
+  if (season === 'patrick') {
+    const canvas = blank()
+    for (const [i, color] of ['#8c3a3f', '#96643a', '#94863f', '#3f7a4b', '#3f5f96', '#66508c'].entries()) {
+      for (let turn = 0; turn <= Math.PI; turn += 0.004) for (const half of [0, 0.5]) dot(canvas, Math.round(96 + Math.cos(turn) * (66 - i - half)), Math.round(76 - Math.sin(turn) * (72 - i - half)), color)
+    }
+    sky.push(glow(8, '.75;.4;.75', paths(canvas)))
+    for (const [x, feet] of [[20, 82], [44, 80], [70, 83], [106, 81], [140, 82], [162, 80]]) front.push(stand('clover', x, feet))
+  }
+  if (season === 'sinterklaas') {
+    front.push(stand('gift', 30, 82), stand('gift2', 40, 81), stand('gift', 112, 82), stand('gift2', 146, 82))
+    for (let i = 0; i < 24; i++) {
+      const x = chance(0, WIDTH)
+      front.push(drift(chance(3.5, 6), [[x, -4], [x - 5, 88]], thing('nut')))
+    }
+  }
+  if (season === 'animals') {
+    for (let i = 0; i < 7; i++) {
+      const x = chance(0, WIDTH)
+      front.push(drift(chance(9, 15), [[x, 90], [x + 5, 40], [x, -8]], thing('heartSmall')))
+    }
+  }
+
+  // -- Somebody walked here before you --
+
+  if (hasLegend) {
+    const [from] = when('wink')
+    ;[[196, 79], [206, 77], [216, 80], [226, 78], [236, 80], [246, 78], [256, 80], [266, 78]].forEach(([x, y], i) => front.push(fade([[from + i * 170, 0], [from + i * 170 + 60, 0.8], [LOOP - 1500, 0.8], [LOOP - 500, 0]], at(x, y, pixels('#17171b', [[0, 0], [2, 0], [0, 2, 3, 1], [1, 1]])))))
+  }
+
+  // -- All together --
+
+  const scenery = land(weather === 'newyear' && season === 'independence' ? 'summer' : weather)
+  nameOn(scenery)
+  const wolf = played('w', wolfFilm, key => drawnWolf(key, season), 'howl:3')
+  const pups = [1, 0].map(place => {
+    const pup = played(`p${place}`, pupFilm(place), key => {
+      const [pose, isBeat] = key.split(':')
+      return lay(blank(), pupAt(place, place, pose, isBeat === 'true').map(rect => ({ ...rect, x: rect.x - 8 })), PACK)
+    }, 'howl:false')
+    const move = pup.same + pup.move
+    return { move: place === 0 && pupLift.length ? along(pupLift.map(([ms, y]) => [ms, 0, y]), move) : move, still: pup.same + pup.still }
+  })
+
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH * SCALE}" height="${HEIGHT * SCALE}" viewBox="0 0 ${WIDTH} ${HEIGHT}" shape-rendering="crispEdges" role="img" aria-label="${NAME}">` +
+    '<!-- You read the source? Then you belong to the pack. Awoo! -->' +
+    // Whoever asks for less motion sees them all howl, but still.
+    '<style>.still{display:none}@media (prefers-reduced-motion:reduce){.move{display:none}.still{display:inline}}</style>' +
+    '@DEFS@' +
+    `${paths(back)}<g class="move">${sky.join('')}</g><g class="still">${still.join('')}</g>${paths(scenery)}<g class="move">${middle.join('')}</g>` +
+    `${wolf.same}<g class="move">${wolf.move}${pups.map(pup => pup.move).join('')}${front.join('')}</g>` +
+    `<g class="still">${wolf.still}${pups.map(pup => pup.still).join('')}</g></svg>\n`
+  const all = svg.replace('@DEFS@', () => `<defs>${[...defs].map(([name, what]) => `<g id="${name}">${what}</g>`).join('')}</defs>`)
+  return { svg: all, loop: LOOP, acts: acts.map((act, i) => [act, lengthOf(acts.slice(0, i).flatMap(one => ACTS[one]))]) }
 }
 
-/** Somebody in the forest is looking on, and blinks. */
-function eyes() {
-  const pair = (x, y, from, to) => `<g display="none"><path fill="#e6e9ee" d="M${x} ${y}h1v1h-1zM${x + 3} ${y}h1v1h-1z"/>${shownAt([[from, from + 1500], [from + 1650, to]])}</g>`
-  return pair(39, 67, howlAt + 900, howlEnd + 900) + pair(71, 69, wishAt + 3200, LOOP - 2500)
+mkdirSync(new URL('assets/year/', import.meta.url), { recursive: true })
+const HOLIDAYS = ['valentine', 'patrick', 'easter', 'kingsday', 'animals', 'halloween', 'sinterklaas', 'christmas']
+const ALL = [
+  ...['spring', 'summer', 'autumn', 'winter'].flatMap(name => ['legend', 'visitors'].map(story => [`${name}-${story}`, name === 'spring' ? '' : name, story])),
+  ...HOLIDAYS.map(name => [name, name, 'legend']),
+  ['newyear', 'newyear', 'fireworks'],
+  ['independence', 'independence', 'fireworks'],
+]
+for (const [name, season, story] of ALL) {
+  const { svg, loop, acts } = banner(season, story)
+  writeFileSync(new URL(`assets/year/${name}.svg`, import.meta.url), svg)
+  console.log(`${name.padEnd(17)} ${String(Math.round(svg.length / 1024)).padStart(4)} kB  ${(loop / 1000).toFixed(1)} s  ${process.argv.includes('-v') ? acts.map(([act, ms]) => `${act} ${(ms / 1000).toFixed(1)}`).join(', ') : ''}`)
 }
-
-// ---- All together -------------------------------------------------------------------------------------------------
-
-const back = sky()
-const twinkling = stars(back)
-const land = blank()
-hills(land)
-forest(land)
-ground(land)
-name(land)
-
-const wolf = played('w', wolfFilm, key => {
-  const [scene, frame] = key.split(':')
-  return lay(blank(), frameOf(scene, Number(frame)), WOLF)
-}, 'howl:3')
-const pups = [1, 0].map(place => played(`p${place}`, pupFilm(place), key => {
-  const [pose, isBeat] = key.split(':')
-  return lay(blank(), pupAt(place, place, pose, isBeat === 'true').map(rect => ({ ...rect, x: rect.x - 8 })), PACK)
-}, 'howl:false'))
-
-const svg =
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH * SCALE}" height="${HEIGHT * SCALE}" viewBox="0 0 ${WIDTH} ${HEIGHT}" shape-rendering="crispEdges" role="img" aria-label="${NAME}">` +
-  // Whoever asks for less motion sees them all howl, but still.
-  '<style>.still{display:none}@media (prefers-reduced-motion:reduce){.move{display:none}.still{display:inline}}</style>' +
-  `<defs>${wolf.defs}${pups.map(pup => pup.defs).join('')}</defs>` +
-  `${paths(back)}<g class="move">${twinkling}${fallingStar()}</g>${paths(land)}<g class="move">${eyes()}</g>` +
-  `${wolf.same}${pups.map(pup => pup.same).join('')}` +
-  `<g class="move">${wolf.move}${pups.map(pup => pup.move).join('')}</g><g class="still">${wolf.still}${pups.map(pup => pup.still).join('')}</g></svg>\n`
-
-writeFileSync(new URL('assets/banner.svg', import.meta.url), svg)
-console.log(`assets/banner.svg: ${Math.round(svg.length / 1024)} kB, a loop of ${LOOP / 1000} s; star at ${(wishAt + 900) / 1000} s, howl at ${howlAt / 1000} s`)

@@ -1,0 +1,30 @@
+name: Banner of the day
+
+on:
+  schedule:
+    # Just past midnight in the Netherlands, in winter and in summer, and once more in case GitHub was too busy.
+    - cron: '7 23 * * *'
+    - cron: '7 22 * * *'
+    - cron: '37 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: banner
+
+jobs:
+  hang-up:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: node today.mjs
+      - name: Commit when it is another one
+        run: |
+          git add assets/banner.svg
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Hang up the banner of the day'
+          git push
