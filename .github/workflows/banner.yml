@@ -2,10 +2,8 @@ name: Banner of the day
 
 on:
   schedule:
-    # Just past midnight in the Netherlands, in winter and in summer, and once more in case GitHub was too busy.
+    # Once a night, past midnight in the Netherlands: 00:07 in winter, 01:07 in summer.
     - cron: '7 23 * * *'
-    - cron: '7 22 * * *'
-    - cron: '37 3 * * *'
   workflow_dispatch:
 
 permissions:
