@@ -18,7 +18,24 @@ function easterOf(year) {
 
 const DAYS = {
   '1-1': 'newyear', '2-14': 'valentine', '3-17': 'patrick', '4-27': 'kingsday', '7-4': 'independence', '10-4': 'animals', '10-31': 'halloween',
-  '12-5': 'sinterklaas', '12-24': 'christmas', '12-25': 'christmas', '12-26': 'christmas', '12-31': 'newyear',
+  '12-5': 'sinterklaas', '12-24': 'christmas', '12-25': 'christmas', '12-26': 'christmas', '12-31': 'newyearseve',
+  '1-4': 'braille', '1-6': 'epiphany',
+}
+
+/** Days that are so many days before or after Easter Sunday. */
+const AROUND_EASTER = { '-2': 'goodfriday', 0: 'easter', 1: 'easter', 39: 'ascension', 49: 'pentecost', 50: 'pentecost' }
+
+/** Days such as the second Sunday of May; Sunday is 0. */
+function weekdayOf(month, date, weekday) {
+  const nth = Math.ceil(date / 7)
+  if (month === 1 && weekday === 1 && nth === 3) return 'bluemonday'
+  if (month === 5 && weekday === 0 && nth === 2) return 'mothersday'
+  if (month === 6 && weekday === 0 && nth === 3) return 'fathersday'
+  if (month === 11 && weekday === 4 && nth === 4) return 'thanksgiving'
+  // These two follow Thanksgiving, and the last can fall in December.
+  if (month === 11 && weekday === 5 && date >= 23 && date <= 29) return 'blackfriday'
+  if (weekday === 1 && ((month === 11 && date >= 26) || (month === 12 && date <= 2))) return 'cybermonday'
+  return undefined
 }
 
 /** The name of the banner for a day written as `2026-12-31`. The two stories of a season take turns, a week each. */
@@ -27,14 +44,14 @@ export function bannerOf(day) {
   const number = Date.UTC(year, month - 1, date) / 86_400_000
   const [easterMonth, easterDay] = easterOf(year)
   const sinceEaster = number - Date.UTC(year, easterMonth - 1, easterDay) / 86_400_000
-  if (sinceEaster === 0 || sinceEaster === 1) return 'easter'
-  const holiday = DAYS[`${month}-${date}`]
+  // Mother's Day comes first when it is Whitsun as well: that has a Monday too.
+  const holiday = weekdayOf(month, date, new Date(number * 86_400_000).getUTCDay()) ?? AROUND_EASTER[sinceEaster] ?? DAYS[`${month}-${date}`]
   if (holiday) return holiday
   const season = month === 12 || month < 3 ? 'winter' : month < 6 ? 'spring' : month < 9 ? 'summer' : 'autumn'
   return `${season}-${Math.floor(number / 7) % 2 ? 'visitors' : 'legend'}`
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const day = process.argv[2] ?? new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' })
   if (!/^\d{4}-\d\d-\d\d$/.test(day)) throw new Error(`Not a day: ${day}`)
   const name = bannerOf(day)

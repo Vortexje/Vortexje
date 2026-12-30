@@ -8,7 +8,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { blank, dot, HEIGHT, lay, line, paths, row, WIDTH } from './src/pixels.mjs'
-import { DIGITS, LETTERS, sizeOf, sprite } from './src/sprites.mjs'
+import { BRAILLE, DIGITS, LETTERS, SIGNS, sizeOf, sprite } from './src/sprites.mjs'
 
 // night-wolf leaves out the extension in its imports, as bundlers allow; Node wants it.
 registerHooks({
@@ -35,6 +35,12 @@ const LEGEND_AT = [164, 2]
 const LEGEND = [[52, 1], [43, 6], [35, 3], [33, 11], [25, 18], [20, 27], [6, 31], [19, 32], [36, 31], [43, 32], [42, 20], [46, 11], [53, 6]].map(([x, y]) => [x + LEGEND_AT[0], y + LEGEND_AT[1]])
 const LEGEND_LINES = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [8, 9], [9, 10], [10, 11], [11, 12], [12, 1]]
 
+/** What the weather does on the days that night-wolf does not know; `bare` is neither snow nor flowers. */
+const WEATHER = {
+  newyearseve: 'newyear', braille: 'winter', epiphany: 'winter', bluemonday: 'bare', goodfriday: 'bare', ascension: '', mothersday: '', pentecost: '',
+  fathersday: 'summer', thanksgiving: 'autumn', blackfriday: 'autumn', cybermonday: 'bare',
+}
+
 const round = number => Math.round(number * 10_000) / 10_000
 const hold = (frame, times) => Array(times).fill(frame)
 const lengthOf = film => film.reduce((sum, [, ms]) => sum + ms, 0)
@@ -58,12 +64,18 @@ const ACTS = {
   watch: film('rest', [...hold(0, 14), 3, ...hold(0, 18), 3, 0, 3, ...hold(0, 12)], 130),
   chase: whole('chase'),
   stretch: whole('stretch'),
+  sleep: whole('sleep'),
+  pet: whole('pet'),
   wink: whole('wink'),
   yawn: film('rest', [...hold(0, 6), 4, 4, 5, ...hold(6, 6), 5, 4, ...hold(0, 9)], 130),
 }
 const STORIES = {
   legend: ['arrive', 'howl', 'breathe', 'look', 'wag', 'watch', 'chase', 'wink', 'yawn'],
   visitors: ['arrive', 'howl', 'breathe', 'glance', 'stare', 'bark', 'glance', 'wag', 'look', 'stretch', 'wink', 'breathe'],
+  // For a day that has something of its own in the sky; a quiet one; and one that is hard to get up for.
+  plain: ['arrive', 'howl', 'breathe', 'look', 'wag', 'watch', 'chase', 'wink', 'yawn'],
+  quiet: ['arrive', 'howl', 'breathe', 'look', 'breathe', 'yawn'],
+  blue: ['sleep', 'arrive', 'howl', 'breathe', 'pet', 'wag', 'wink', 'yawn', 'sleep'],
   fireworks: ['arrive', 'howl', 'glance', 'wag', 'look', 'howl', 'chase', 'wink', 'watch'],
 }
 
@@ -155,7 +167,10 @@ const isNearLegend = (x, y) => x > LEGEND_AT[0] && x < LEGEND_AT[0] + 60 && y < 
 // ---- One banner ---------------------------------------------------------------------------------------------------
 
 function banner(season, story) {
-  const weather = weatherOn(season)
+  const weather = WEATHER[season] ?? weatherOn(season)
+  /** By this name night-wolf knows what to do with the rock. */
+  const dress = season in WEATHER ? weather.replace('bare', '') : season
+  const isNewYear = season === 'newyear' || season === 'newyearseve'
   const acts = STORIES[story]
   const wolfFilm = acts.flatMap(act => ACTS[act])
   const LOOP = lengthOf(wolfFilm)
@@ -271,7 +286,7 @@ function banner(season, story) {
     dot(back, x, y, '#e6e9ee')
     sky.push(glow(chance(2.4, 6.4), '1;0;1', pixels('#79828e', [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]])))
   }
-  const hasLegend = story !== 'fireworks'
+  const hasLegend = story === 'legend' || story === 'visitors'
   if (hasLegend) LEGEND.forEach(([x, y], i) => dot(back, x, y, i % 3 ? '#79828e' : '#aeb5bf'))
 
   // -- The howl: the moon shines brighter, the name lights up, and from the mountains comes an answer --
@@ -287,7 +302,7 @@ function banner(season, story) {
       const lit = [600, 3150].map(start => from + start + (NAME.length - i) * 70)
       middle.push(during(lit.map(ms => [ms, ms + 260]), use(`n-${i}`, () => paths(nameOn(blank(), [i], true)))))
     })
-    for (const [i, [x, y]] of [[176, 40], [104, 47], [34, 44]].entries()) middle.push(fade([[from + 1500 + i * 500, 0], [from + 1900 + i * 500, 1], [from + 6200, 1], [from + 6900, 0]], stand('echo', x, y + 1)))
+    for (const [i, [x, y]] of [[176, 40], [104, 47], [34, 44]].slice(season === 'goodfriday' ? 1 : 0).entries()) middle.push(fade([[from + 1500 + i * 500, 0], [from + 1900 + i * 500, 1], [from + 6200, 1], [from + 6900, 0]], stand('echo', x, y + 1)))
     middle.push(during([[from + 900, from + 2400], [from + 2550, from + 6000]], pixels('#e6e9ee', [[39, 67], [42, 67]])))
   }
   middle.push(during([[LOOP - 6500, LOOP - 4800], [LOOP - 4650, LOOP - 2500]], pixels('#e6e9ee', [[70, 69], [73, 69]])))
@@ -361,7 +376,7 @@ function banner(season, story) {
     const load = carried ? at(-4, 1, thing(carried)) : ''
     front.push(travel([[from, -10, top], [rest1, 112, top], [rest2, 112, top], [end, 284, top]], during([[from, rest1], [rest2, end]], hopping) + during([[rest1, rest2]], sit) + load))
   }
-  if (when('watch')) runRabbit(when('watch')[0], 82, season === 'easter' ? 'egg' : undefined)
+  if (when('watch') && !['thanksgiving', 'blackfriday', 'cybermonday', 'epiphany'].includes(season)) runRabbit(when('watch')[0], 82, season === 'easter' ? 'egg' : undefined)
   if (season === 'animals') {
     runRabbit(800, 82)
     front.push(drift(26, [[-14, 76], [290, 76]], thing('hedgehog')))
@@ -418,7 +433,7 @@ function banner(season, story) {
   if (story === 'fireworks') {
     const COLORS = season === 'independence' ? ['#ff5d62', '#f4f4f7', '#5b9dff'] : ['#ffb224', '#ff6b81', '#5b9dff', '#7de0c3', '#c9a2ff']
     const PLACES = [[172, 14], [206, 20], [262, 13], [186, 28], [228, 10], [164, 30], [270, 24], [212, 8], [60, 7], [118, 8]]
-    const YEAR = season === 'newyear' ? [6200, 14500] : undefined
+    const YEAR = isNewYear ? [6200, 14500] : undefined
     let nth = 0
     for (let ms = 700; ms < LOOP - 1100; ms += 260 + Math.round(chance(0, 260))) {
       const [x, y] = PLACES[Math.floor(chance(0, PLACES.length))]
@@ -452,7 +467,7 @@ function banner(season, story) {
     if (season !== 'independence') {
       sky.push(flakes(26, false))
       front.push(flakes(16, true))
-      middle.push(stand('snowman', 177, GROUND + 1))
+      if (season !== 'newyearseve') middle.push(stand('snowman', 177, GROUND + 1))
     }
   }
   if (season === 'winter') {
@@ -564,9 +579,126 @@ function banner(season, story) {
     }
   }
 
+  // -- And the days that night-wolf does not know --
+
+  /** Four letters in the open sky, where the legend is on other nights. */
+  const word = (letters, color, wrap) => {
+    const what = [...letters].map((letter, i) => at(167 + i * 13, 8, pixels(color, SIGNS[letter].flatMap((one, y) => [...one].flatMap((bit, x) => (bit === '1' ? [[x * 2, y * 2, 2, 2]] : []))))))
+    sky.push(wrap(what))
+    still.push(what.join(''))
+  }
+  const inTurn = what => what.map((one, i) => fade([[when('howl')[0] + 900 + i * 350, 0], [when('howl')[0] + 1200 + i * 350, 1], [LOOP - 1500, 1], [LOOP - 400, 0]], one)).join('')
+  /** Straight across, in front of everybody. */
+  const cross = (from, lasts, feet, art, what) => front.push(travel([[from, -40, feet - sizeOf(art)[1]], [from + lasts, 290, feet - sizeOf(art)[1]]], what))
+
+  if (season === 'newyearseve') {
+    // Three, two, one; the cork; and the year.
+    for (const [i, digit] of [3, 2, 1].entries()) {
+      const from = 3100 + i * 1000
+      sky.push(at(188, 7, fade([[from, 0], [from + 80, 1], [from + 700, 1], [from + 960, 0]], use(`d${digit}`, () => ''))))
+    }
+    middle.push(stand('bottle', 177, GROUND + 1), stand('glass', 112, GROUND + 5), stand('glass', 119, GROUND + 5))
+    const pop = 6100
+    front.push(during([[0, pop]], at(176, 60, thing('cork'))), travel([[pop, 176, 60], [pop + 250, 172, 34], [pop + 520, 164, 20], [pop + 900, 150, 24], [pop + 1500, 134, 84]], thing('cork')))
+    const foam = [0, 1, 2].map(turn => pixels('#ffe08a', Array.from({ length: 11 }, (_, i) => [177 + Math.round(Math.sin(i * 2.1 + turn) * (2 + i * 0.6)), 60 - ((i * 3 + turn * 2) % 17)])) + pixels('#ffffff', Array.from({ length: 9 }, (_, i) => [177 + Math.round(Math.cos(i * 1.7 + turn) * (1 + i * 0.6)), 59 - ((i * 4 + turn * 3) % 19)])))
+    front.push(during([[pop, pop + 3200], [21500, 23500]], flip(110, foam)))
+  }
+  if (season === 'braille') {
+    // The name once more, for whoever reads with his fingers.
+    const [from] = when('howl')
+    ;[...NAME].forEach((letter, i) => {
+      const place = k => [NAME_AT[0] + i * 18 + 4 + (k > 2 ? 4 : 0), 38 + (k % 3) * 3]
+      const raised = [...BRAILLE[letter]].map(k => place(k - 1))
+      middle.push(pixels('#333d4a', [0, 1, 2, 3, 4, 5].map(k => [...place(k), 2, 2])))
+      middle.push(fade([[from + 600 + i * 320, 0], [from + 800 + i * 320, 1], [LOOP - 1500, 1], [LOOP - 500, 0]], pixels('#ffe08a', raised.map(([x, y]) => [x, y, 2, 2]))))
+      still.push(pixels('#ffe08a', raised.map(([x, y]) => [x, y, 2, 2])))
+    })
+  }
+  if (season === 'epiphany') {
+    const star = pixels('#ffe08a', [[-1, -1, 3, 3], [-4, 0, 9, 1], [0, -5, 1, 11]]) + pixels('#ffffff', [[0, -1, 1, 3], [-1, 0, 3, 1]])
+    const tail = pixels('#8a7a4a', Array.from({ length: 20 }, (_, k) => [4 + k, -2 - Math.floor(k / 3), 1, 1 + (k % 2)]))
+    sky.push(at(196, 18, tail + glow(2.2, '1;.55;1', star)))
+    still.push(at(196, 18, tail + star))
+    for (let i = 0; i < 3; i++) for (const lap of [1200, 18500]) cross(lap + i * 1100, 13000, 83, 'camel1', flip(260, i % 2 ? [thing('camel2'), thing('camel1')] : [thing('camel1'), thing('camel2')]))
+  }
+  if (season === 'bluemonday') {
+    for (let i = 0; i < 44; i++) {
+      const x = chance(0, WIDTH + 20)
+      ;(i % 2 ? sky : front).push(drift(chance(0.9, 1.6), [[x, -6], [x - 12, 88]], pixels(i % 2 ? '#3d5675' : '#6f93bd', [[0, 0, 1, 3]])))
+    }
+    for (const [x, y, seconds] of [[-20, 1, 70], [-20, 6, 95], [-20, 3, 120]]) sky.push(drift(seconds, [[x, y], [290, y]], thing('cloud')))
+    // Even this day gets better.
+    front.push(`<rect width="${WIDTH}" height="${HEIGHT}" fill="#2b62c4" opacity=".24"><animate attributeName="opacity" dur="${LOOP}ms" repeatCount="indefinite" keyTimes="0;.42;.55;.85;1" values=".3;.3;.08;.08;.3"/></rect>`)
+  }
+  if (season === 'goodfriday') {
+    const crosses = pixels('#aeb5bf', [[176, 23, 1, 19], [171, 28, 11, 1], [160, 34, 1, 14], [157, 38, 7, 1], [192, 34, 1, 14], [189, 38, 7, 1]])
+    const light = pixels('#8f7f55', Array.from({ length: 36 }, (_, k) => [Math.round(176 + Math.cos((k * Math.PI) / 18) * 13), Math.round(29 + Math.sin((k * Math.PI) / 18) * 13)]))
+    middle.push(crosses, glow(7, '.2;.9;.2', light))
+    still.push(crosses)
+  }
+  if (season === 'ascension') {
+    const rays = [-3, -1, 1, 3].map(way => {
+      const canvas = blank()
+      for (let k = 0; k < 40; k++) for (let w = 0; w < 3; w++) dot(canvas, Math.round(192 + way * (2 + k * 0.3)) + w, 9 + k, '#ffe9b0')
+      return paths(canvas)
+    })
+    sky.push(rays.map(ray => `<g opacity=".3">${glow(chance(4, 8), '.35;1;.35', ray)}</g>`).join(''), at(176, 6, thing('cloud')), at(192, 5, thing('cloud')), at(184, 2, thing('cloud')))
+    for (let i = 0; i < 6; i++) {
+      const x = chance(20, 150)
+      front.push(drift(chance(12, 18), [[x, 90], [x + 25, 58], [x + 50, 34], [x + 78, -10]], flip(190, [thing('dove1'), thing('dove2')])))
+    }
+    // Early risers walk through the dew.
+    for (let i = 0; i < 18; i++) front.push(glow(chance(1.4, 3.4), '0;1;0', pixels('#d7f5ff', [[Math.floor(chance(0, WIDTH)), 76 + Math.floor(chance(0, 7))]])))
+  }
+  if (season === 'mothersday' || season === 'fathersday') {
+    const isMother = season === 'mothersday'
+    word(isMother ? 'MAMA' : 'PAPA', isMother ? '#ff8fa3' : '#8fb8ff', inTurn)
+    if (isMother) {
+      front.push(stand('bouquet', 177, 76))
+      for (const x of [18, 42, 60, 92, 110, 146]) front.push(stand('tulip', x, 80 + (x % 4)))
+    } else front.push(stand('trophy', 112, 81), stand('tie', 124, 82), stand('gift', 146, 83))
+    for (const [place, x] of [[0, 160], [1, 136]]) for (let i = 0; i < 3; i++) front.push(drift(4.5 + place, [[x, 48], [x + 4, 36], [x - 3, 22], [x + 2, 8]], glow(4.5 + place, '0;1;.8;0', thing('heartSmall'))))
+  }
+  if (season === 'pentecost') {
+    const from = when('look')[0]
+    const flames = [[138, 42], [162, 42], [236, 22]].map(([x, y]) => at(x, y, flip(170, [thing('flame'), at(0, -1, thing('flame'))])))
+    front.push(fade([[from, 0], [from + 1200, 1], [when('look')[1], 1], [when('look')[1] + 900, 0]], flames.join('')))
+    front.push(along([[0, 200, 6], [from - 1500, 196, 4], [from + 800, 186, 20], [from + 4000, 190, 16], [from + 7500, 184, 20], [LOOP - 3000, 206, 8], [LOOP, 200, 6]], flip(210, [thing('dove1'), thing('dove2')])))
+    sky.push(glow(5, '.3;1;.3', pixels('#8f7f55', Array.from({ length: 48 }, (_, k) => [Math.round(194 + Math.cos((k * Math.PI) / 24) * (k % 2 ? 17 : 21)), Math.round(20 + Math.sin((k * Math.PI) / 24) * (k % 2 ? 15 : 18))]))))
+  }
+  if (season === 'thanksgiving') {
+    front.push(stand('pie', 112, 82), stand('corn', 124, 82), stand('pumpkin', 26, 82), stand('corn', 37, 82))
+    const run = flip(110, [thing('turkey1'), thing('turkey2')])
+    // He has a reason to be in a hurry today.
+    for (const [from, lasts] of [[600, 5200], [when('watch')[0], 3600], [when('chase')[0] + 300, 2600]]) cross(from, lasts, 83, 'turkey1', run)
+  }
+  if (season === 'blackfriday') {
+    word('SALE', '#ff5d62', what => glow(3.1, '1;1;.2;1;.35;1;1;1', what.join('')))
+    for (const [x, tall] of [[14, 14], [41, 12], [57, 9], [87, 6], [101, 8]]) middle.push(at(x - 2, GROUND - tall, thing('tag')))
+    for (let i = 0; i < 9; i++) {
+      const x = chance(0, WIDTH)
+      front.push(drift(chance(6, 11), [[x, -8], [x + 7, 20], [x - 5, 50], [x + 4, 90]], thing('tag')))
+    }
+    for (const [from, lasts] of [[900, 4200], [2000, 4400], [when('watch')[0], 3200], [when('watch')[0] + 900, 3600]]) cross(from, lasts, 83, 'cart', thing('cart') + at(-9, 2, flip(130, [thing('rabbitHop'), at(0, -1, thing('rabbitHop'))])))
+  }
+  if (season === 'cybermonday') {
+    for (let i = 0; i < 30; i++) {
+      const x = Math.floor(i * 9.4)
+      const code = Array.from({ length: 6 }, (_, k) => `<g opacity="${round(0.12 + k * 0.13)}">${at(0, k * 6, thing(k === 5 ? 'zeroLit' : chance() > 0.5 ? 'zero' : 'one'))}</g>`).join('')
+      sky.push(drift(chance(4, 9), [[x, -38], [x, 86]], code))
+    }
+    // Now and then the name is not quite received.
+    const shadow = color => paths(new Map([...nameOn(blank(), undefined, true)].map(([i]) => [i, color])))
+    const faults = [when('howl')[0], when('look')[0] + 2000, when('watch')[0] + 1000, when('wink')[0]].flatMap(ms => [[ms, ms + 90], [ms + 180, ms + 300], [ms + 380, ms + 430]])
+    middle.push(during(faults, `<g opacity=".75">${at(-3, 1, shadow('#00d5ff'))}${at(3, -1, shadow('#ff3d71'))}</g>`))
+    // Follow him.
+    for (const [from, lasts] of [[1500, 4200], [when('watch')[0], 4600]]) cross(from, lasts, 82, 'whiteRabbit', flip(130, [thing('whiteRabbit'), at(0, -2, thing('whiteRabbit'))]))
+    front.push(pixels('#1f6f4a', [[0, 78, WIDTH, 1], [0, 82, WIDTH, 1], ...Array.from({ length: 24 }, (_, i) => [i * 12, 75, 1, 9])]))
+  }
+
   // -- Somebody walked here before you --
 
-  if (hasLegend) {
+  if (when('wink') && story !== 'fireworks') {
     const [from] = when('wink')
     ;[[196, 79], [206, 77], [216, 80], [226, 78], [236, 80], [246, 78], [256, 80], [266, 78]].forEach(([x, y], i) => front.push(fade([[from + i * 170, 0], [from + i * 170 + 60, 0.8], [LOOP - 1500, 0.8], [LOOP - 500, 0]], at(x, y, pixels('#17171b', [[0, 0], [2, 0], [0, 2, 3, 1], [1, 1]])))))
   }
@@ -575,8 +707,9 @@ function banner(season, story) {
 
   const scenery = land(weather === 'newyear' && season === 'independence' ? 'summer' : weather)
   nameOn(scenery)
-  const wolf = played('w', wolfFilm, key => drawnWolf(key, season), 'howl:3')
-  const pups = [1, 0].map(place => {
+  const wolf = played('w', wolfFilm, key => drawnWolf(key, dress), 'howl:3')
+  // The first of January is for the whole family.
+  const pups = (season === 'newyear' ? [3, 2, 1, 0] : [1, 0]).map(place => {
     const pup = played(`p${place}`, pupFilm(place), key => {
       const [pose, isBeat] = key.split(':')
       return lay(blank(), pupAt(place, place, pose, isBeat === 'true').map(rect => ({ ...rect, x: rect.x - 8 })), PACK)
@@ -604,6 +737,10 @@ const ALL = [
   ...['spring', 'summer', 'autumn', 'winter'].flatMap(name => ['legend', 'visitors'].map(story => [`${name}-${story}`, name === 'spring' ? '' : name, story])),
   ...HOLIDAYS.map(name => [name, name, 'legend']),
   ['newyear', 'newyear', 'fireworks'],
+  ['newyearseve', 'newyearseve', 'fireworks'],
+  ['bluemonday', 'bluemonday', 'blue'],
+  ['goodfriday', 'goodfriday', 'quiet'],
+  ...['braille', 'epiphany', 'ascension', 'mothersday', 'pentecost', 'fathersday', 'thanksgiving', 'blackfriday', 'cybermonday'].map(name => [name, name, 'plain']),
   ['independence', 'independence', 'fireworks'],
 ]
 for (const [name, season, story] of ALL) {

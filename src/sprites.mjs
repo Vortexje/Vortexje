@@ -3,7 +3,7 @@ import { blank, dot, paths } from './pixels.mjs'
 /** Everything small, drawn in letters. Black, grey and white like the wolf; colour only where there is something to celebrate. */
 const PAINT = {
   k: '#0a0d12', d: '#33333a', g: '#5d5d66', m: '#8e8e98', l: '#c6c6ce', w: '#f4f4f7',
-  r: '#e5484d', a: '#ffb224', o: '#ff8b3e', y: '#ffe08a', n: '#46a758', p: '#ff8fa3', b: '#5b9dff', c: '#7de0c3',
+  r: '#e5484d', a: '#ffb224', o: '#ff8b3e', y: '#ffe08a', n: '#46a758', p: '#ff8fa3', b: '#5b9dff', c: '#7de0c3', h: '#b08d57',
 }
 
 const ART = {
@@ -51,6 +51,29 @@ const ART = {
   leaf: ['.m', 'mm'],
   leaf2: ['o.', 'oo'],
   nut: ['ao', 'oo'],
+  camel1: ['....y.......', '...rrr......', '...rwr....hh', '..hrrrh..hkh', '.hhrrrhh.hhh', 'hhhhhhhhhhh.', 'hhhhhhhhhhh.', 'h.hhhhhhhh..', '..h.h..h.h..', '..h.h..h.h..', '.h..h.h...h.'],
+  camel2: ['....y.......', '...bbb......', '...bwb....hh', '..hbbbh..hkh', '.hhbbbhh.hhh', 'hhhhhhhhhhh.', 'hhhhhhhhhhh.', 'h.hhhhhhhh..', '...hh...hh..', '...hh...hh..', '...h.h..h.h.'],
+  bottle: ['..aaa..', '..aaa..', '...n...', '...n...', '..nnn..', '.nnnnn.', '.nnnnn.', '.yyyyy.', '.ywwwy.', '.yyyyy.', '.nnnnn.', '.nnnnn.', '.nnnnn.'],
+  cork: ['yy', 'mm'],
+  glass: ['w...w', 'yayay', '.yay.', '..w..', '..w..', '.www.'],
+  bouquet: ['.pp.rr.yy.', 'prprarryay', '.pp.rr.yy.', '..n.n.n...', '...nnn....', '..wwwww...', '...www....', '...www....', '..rrrrr...'],
+  tulip: ['r.r', 'rrr', 'rrr', '.n.', 'nn.', '.nn', '.n.'],
+  dove1: ['ww.......', '.www..ww.', '..wwwwwwa', 'wwwwwww..', '..www....'],
+  dove2: ['......ww.', 'w.wwwwwwa', '.wwwwww..', '..www....', '.ww......'],
+  tie: ['.bbb.', '..b..', '..b..', '.bwb.', '.bbb.', 'bwbbb', 'bbbwb', '.bbb.', '..b..'],
+  trophy: ['aaaaaaa', 'aayyyaa', 'a.yyy.a', 'aayyyaa', '..yyy..', '...a...', '..aaa..', '.ggggg.'],
+  turkey1: ['..o.r.o......', '.oaoaoao.....', 'oaoaoaoao.ll.', 'aoagggaoalkl.', 'oagggggagglaa', '.agggggggggr.', '..ggggggg.r..', '...ggggg.....', '....a..a.....', '...aa..aa....'],
+  turkey2: ['..o.r.o......', '.oaoaoao.....', 'oaoaoaoao.ll.', 'aoagggaoalkl.', 'oagggggagglaa', '.agggggggggr.', '..ggggggg.r..', '...ggggg.....', '...a....a....', '..a......a...'],
+  pie: ['...w..w...', '..w..w....', '..oooooo..', '.oaoaoaoo.', 'mmmmmmmmmm', '.gggggggg.'],
+  corn: ['..y..', '.yay.', '.aya.', 'nyayn', 'nayan', '.nnn.'],
+  cart: ['l..........', '.l.r.bb.aa.', '.lrrrbbaaa.', '.lllllllll.', '..lmlmlmll.', '..lllllll..', '..l........', '..lllllll..', '..g....g...'],
+  tag: ['..l..', '.www.', 'wrwww', 'wwrww', 'wwwrw', 'wwwww'],
+  flame: ['..a..', '..a..', '.aoa.', 'aoyoa', '.oyo.'],
+  zero: ['nnn', 'n.n', 'n.n', 'n.n', 'nnn'],
+  one: ['.n.', 'nn.', '.n.', '.n.', 'nnn'],
+  zeroLit: ['ccc', 'c.c', 'c.c', 'c.c', 'ccc'],
+  whiteRabbit: ['w.w.....', '.www....', 'wrwwww..', '.wwwwww.', '..wwwwww', 'ww....ww'],
+  cloud: ['.....ggggg......', '..ggggmmmggg....', '.gmmmmmmmmmmggg.', 'gggggggggggggggg'],
   paw: ['.m.m.', 'm...m', '.mmm.', '.mmm.'],
 }
 export const sizeOf = art => [Math.max(...ART[art].map(one => one.length)), ART[art].length]
@@ -75,6 +98,17 @@ export const LETTERS = {
   X: ['10001', '10001', '01010', '00100', '01010', '10001', '10001'],
   J: ['00111', '00010', '00010', '00010', '00010', '10010', '01100'],
 }
+/** For words in the sky. */
+export const SIGNS = {
+  M: ['10001', '11011', '10101', '10101', '10001', '10001', '10001'],
+  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
+  P: ['11110', '10001', '10001', '11110', '10000', '10000', '10000'],
+  S: ['01111', '10000', '10000', '01110', '00001', '00001', '11110'],
+  L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
+  E: LETTERS.E,
+}
+/** Braille: which of the six dots stand out, numbered down the left side and then down the right. */
+export const BRAILLE = { V: '1236', O: '135', R: '1235', T: '2345', E: '15', X: '1346', J: '245' }
 export const DIGITS = [
   ['01110', '10001', '10011', '10101', '11001', '10001', '01110'],
   ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
