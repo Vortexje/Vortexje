@@ -73,17 +73,36 @@ const ART = {
   one: ['.n.', 'nn.', '.n.', '.n.', 'nnn'],
   zeroLit: ['ccc', 'c.c', 'c.c', 'c.c', 'ccc'],
   whiteRabbit: ['w.w.....', '.www....', 'wrwwww..', '.wwwwww.', '..wwwwww', 'ww....ww'],
+  flagTop: ['rrrrrrrrr', 'rrrrrrrrr', 'wwwwwwwww', 'wwwwwwwww', 'bbbbbbbbb', 'bbbbbbbbb'],
+  flagWave: ['rrrr.....', 'rrrrrrrrr', 'wwwwrrrrr', 'wwwwwwwww', 'bbbbwwwww', 'bbbbbbbbb', '....bbbbb'],
+  candle1: ['.a.', '.y.', 'www', 'wlw', 'www', 'www'],
+  candle2: ['a..', '.y.', 'www', 'wlw', 'www', 'www'],
+  hatRed: ['...y...', '...r...', '..rrr..', '..ryr..', '.rrrrr.', '.ryryr.', 'yyyyyyy'],
+  hatGreen: ['...y...', '...n...', '..nnn..', '..nyn..', '.nnnnn.', '.nynyn.', 'yyyyyyy'],
+  note: ['..yyy', '..y.y', '..y.y', 'yyyyy', 'yy.yy'],
+  float: [
+    '..........y.........y.....', '.........yry.......yby....', '..r...n...y....w....y..r..', '.rrr.nnn..m...www...m.rrr.', '.wyw.wyw..m..wkwkw..m.wyw.',
+    '.rrr.nnn..m..wwrww..m.rrr.', 'aaaaaaaaaaaaaaaaaaaaaaaaaa', 'rryyrryyrryyrryyrryyrryyrr', 'yyrryyrryyrryyrryyrryyrryy', 'rryyrryyrryyrryyrryyrryyrr', 'aaaaaaaaaaaaaaaaaaaaaaaaaa', '...gdg....gdg....gdg......', '...ggg....ggg....ggg......',
+  ],
+  lanternA: ['...m...', '.ooooo.', 'oyaayao', 'oaywyao', 'oyaayao', '.ooooo.', '...r...'],
+  lanternB: ['...m...', '.ccccc.', 'cwccwcc', 'ccwywcc', 'cwccwcc', '.ccccc.', '...b...'],
+  lanternC: ['...m...', '.ppppp.', 'pypppyp', 'ppywypp', 'pypppyp', '.ppppp.', '...r...'],
   cloud: ['.....ggggg......', '..ggggmmmggg....', '.gmmmmmmmmmmggg.', 'gggggggggggggggg'],
   paw: ['.m.m.', 'm...m', '.mmm.', '.mmm.'],
 }
 export const sizeOf = art => [Math.max(...ART[art].map(one => one.length)), ART[art].length]
+
+/** Puts a sprite on a canvas. */
+export function stampSprite(canvas, art, left, top) {
+  ART[art].forEach((letters, y) => [...letters].forEach((letter, x) => PAINT[letter] && dot(canvas, left + x, top + y, PAINT[letter])))
+}
 
 /** A sprite as SVG, with its upper left corner at 0, 0. */
 const made = new Map()
 export function sprite(art) {
   if (!made.has(art)) {
     const canvas = blank()
-    ART[art].forEach((letters, y) => [...letters].forEach((letter, x) => PAINT[letter] && dot(canvas, x, y, PAINT[letter])))
+    stampSprite(canvas, art, 0, 0)
     made.set(art, paths(canvas))
   }
   return made.get(art)
@@ -106,6 +125,11 @@ export const SIGNS = {
   S: ['01111', '10000', '10000', '01110', '00001', '00001', '11110'],
   L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
   E: LETTERS.E,
+  F: ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
+  I: ['01110', '00100', '00100', '00100', '00100', '00100', '01110'],
+  J: LETTERS.J,
+  R: LETTERS.R,
+  V: LETTERS.V,
 }
 /** Braille: which of the six dots stand out, numbered down the left side and then down the right. */
 export const BRAILLE = { V: '1236', O: '135', R: '1235', T: '2345', E: '15', X: '1346', J: '245' }

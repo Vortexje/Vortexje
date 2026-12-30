@@ -8,7 +8,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { blank, dot, HEIGHT, lay, line, paths, row, WIDTH } from './src/pixels.mjs'
-import { BRAILLE, DIGITS, LETTERS, SIGNS, sizeOf, sprite } from './src/sprites.mjs'
+import { BRAILLE, DIGITS, LETTERS, SIGNS, sizeOf, sprite, stampSprite } from './src/sprites.mjs'
 
 // night-wolf leaves out the extension in its imports, as bundlers allow; Node wants it.
 registerHooks({
@@ -38,7 +38,20 @@ const LEGEND_LINES = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7
 /** What the weather does on the days that night-wolf does not know; `bare` is neither snow nor flowers. */
 const WEATHER = {
   newyearseve: 'newyear', braille: 'winter', epiphany: 'winter', bluemonday: 'bare', goodfriday: 'bare', ascension: '', mothersday: '', pentecost: '',
+  remembrance: 'bare', liberation: '', carnival: 'winter', sintmaarten: 'autumn',
   fathersday: 'summer', thanksgiving: 'autumn', blackfriday: 'autumn', cybermonday: 'bare',
+}
+
+/**
+ * Once in a long while the night is another one than all others. Nobody is told.
+ * The colours of the moon and of the wolf, and what they turn into.
+ */
+const RARE = {
+  redmoon: { '#a4a4ad': '#5e1d22', '#d3d3d9': '#a5333a', '#ececf0': '#c8474c', '#cbcbd2': '#97303a', '#ffffff': '#ffc08a' },
+  whitewolf: {
+    '#a4a4ad': '#4d5a73', '#d3d3d9': '#64738f', '#ececf0': '#7685a1', '#cbcbd2': '#687793',
+    '#0c0c0f': '#f4f4f7', '#2a2a30': '#b9c2d0', '#5d5d66': '#d5dbe5', '#8e8e98': '#ffffff', '#c6c6ce': '#3f4c63', '#ffffff': '#3b9dff',
+  },
 }
 
 const round = number => Math.round(number * 10_000) / 10_000
@@ -57,6 +70,8 @@ const ACTS = {
   breathe: film('rest', [...hold(0, 8), 3, 0, 0, 0], 130),
   wag: film('rest', [...hold(0, 6), ...WAG, ...hold(0, 6)], 130),
   // The little star of this scene is left out: larger things happen in this sky.
+  // Head down and eyes shut, for the two minutes of silence.
+  silence: film('wish', [...hold(8, 60), 7, 7, ...hold(8, 60), ...hold(7, 18), ...hold(8, 30)], 130),
   look: film('wish', [...hold(7, 26), 8, ...hold(7, 26), 8, 7, 8, ...hold(7, 10)], 130),
   glance: film('wish', [...hold(7, 18), 8, ...hold(7, 5)], 130),
   stare: film('wish', [...hold(7, 12), 8, ...hold(7, 9)], 130),
@@ -75,6 +90,7 @@ const STORIES = {
   // For a day that has something of its own in the sky; a quiet one; and one that is hard to get up for.
   plain: ['arrive', 'howl', 'breathe', 'look', 'wag', 'watch', 'chase', 'wink', 'yawn'],
   quiet: ['arrive', 'howl', 'breathe', 'look', 'breathe', 'yawn'],
+  silent: ['silence'],
   blue: ['sleep', 'arrive', 'howl', 'breathe', 'pet', 'wag', 'wink', 'yawn', 'sleep'],
   fireworks: ['arrive', 'howl', 'glance', 'wag', 'look', 'howl', 'chase', 'wink', 'watch'],
 }
@@ -166,7 +182,8 @@ const isNearLegend = (x, y) => x > LEGEND_AT[0] && x < LEGEND_AT[0] + 60 && y < 
 
 // ---- One banner ---------------------------------------------------------------------------------------------------
 
-function banner(season, story) {
+function banner(season, story, rare) {
+  const isSilent = story === 'silent'
   const weather = WEATHER[season] ?? weatherOn(season)
   /** By this name night-wolf knows what to do with the rock. */
   const dress = season in WEATHER ? weather.replace('bare', '') : season
@@ -305,11 +322,11 @@ function banner(season, story) {
     for (const [i, [x, y]] of [[176, 40], [104, 47], [34, 44]].slice(season === 'goodfriday' ? 1 : 0).entries()) middle.push(fade([[from + 1500 + i * 500, 0], [from + 1900 + i * 500, 1], [from + 6200, 1], [from + 6900, 0]], stand('echo', x, y + 1)))
     middle.push(during([[from + 900, from + 2400], [from + 2550, from + 6000]], pixels('#e6e9ee', [[39, 67], [42, 67]])))
   }
-  middle.push(during([[LOOP - 6500, LOOP - 4800], [LOOP - 4650, LOOP - 2500]], pixels('#e6e9ee', [[70, 69], [73, 69]])))
+  if (!isSilent) middle.push(during([[LOOP - 6500, LOOP - 4800], [LOOP - 4650, LOOP - 2500]], pixels('#e6e9ee', [[70, 69], [73, 69]])))
 
   // -- The owl in the highest pine --
 
-  middle.push(at(70, 45, [
+  if (!isSilent) middle.push(at(70, 45, [
     during([[0, LOOP * 0.2], [LOOP * 0.2 + 180, LOOP * 0.38], [LOOP * 0.52, LOOP * 0.7], [LOOP * 0.7 + 180, LOOP]], thing('owl')),
     during([[LOOP * 0.2, LOOP * 0.2 + 180], [LOOP * 0.7, LOOP * 0.7 + 180]], thing('owlShut')),
     during([[LOOP * 0.38, LOOP * 0.52]], thing('owlAside')),
@@ -319,6 +336,7 @@ function banner(season, story) {
 
   const pupLift = []
   const pupPose = (place, ms) => {
+    if (isSilent) return ['work', false]
     const own = Math.floor(ms / 200) + place * 7
     const beat = own % 4 < 2
     const isIn = (act, nth, late = 0, more = 0) => {
@@ -376,7 +394,7 @@ function banner(season, story) {
     const load = carried ? at(-4, 1, thing(carried)) : ''
     front.push(travel([[from, -10, top], [rest1, 112, top], [rest2, 112, top], [end, 284, top]], during([[from, rest1], [rest2, end]], hopping) + during([[rest1, rest2]], sit) + load))
   }
-  if (when('watch') && !['thanksgiving', 'blackfriday', 'cybermonday', 'epiphany'].includes(season)) runRabbit(when('watch')[0], 82, season === 'easter' ? 'egg' : undefined)
+  if (when('watch') && !['thanksgiving', 'blackfriday', 'cybermonday', 'epiphany', 'carnival', 'sintmaarten'].includes(season)) runRabbit(when('watch')[0], 82, season === 'easter' ? 'egg' : undefined)
   if (season === 'animals') {
     runRabbit(800, 82)
     front.push(drift(26, [[-14, 76], [290, 76]], thing('hedgehog')))
@@ -463,7 +481,7 @@ function banner(season, story) {
     return drift(chance(isNear ? 7 : 11, isNear ? 11 : 19), [[x, -4], [x + 5, 18], [x - 2, 40], [x + 6, 62], [x + 1, 88]], pixels(isNear ? '#f4f4f7' : '#8e98a5', [[0, 0, 1, 1]]))
   }).join('')
 
-  if (weather === 'winter' || weather === 'newyear') {
+  if ((weather === 'winter' || weather === 'newyear') && season !== 'carnival') {
     if (season !== 'independence') {
       sky.push(flakes(26, false))
       front.push(flakes(16, true))
@@ -583,7 +601,8 @@ function banner(season, story) {
 
   /** Four letters in the open sky, where the legend is on other nights. */
   const word = (letters, color, wrap) => {
-    const what = [...letters].map((letter, i) => at(167 + i * 13, 8, pixels(color, SIGNS[letter].flatMap((one, y) => [...one].flatMap((bit, x) => (bit === '1' ? [[x * 2, y * 2, 2, 2]] : []))))))
+    const left = Math.round(193 - letters.length * 6.5)
+    const what = [...letters].map((letter, i) => at(left + i * 13, 8, pixels(Array.isArray(color) ? color[i % color.length] : color, SIGNS[letter].flatMap((one, y) => [...one].flatMap((bit, x) => (bit === '1' ? [[x * 2, y * 2, 2, 2]] : []))))))
     sky.push(wrap(what))
     still.push(what.join(''))
   }
@@ -696,6 +715,69 @@ function banner(season, story) {
     front.push(pixels('#1f6f4a', [[0, 78, WIDTH, 1], [0, 82, WIDTH, 1], ...Array.from({ length: 24 }, (_, i) => [i * 12, 75, 1, 9])]))
   }
 
+  const COLORFUL = ['#ff5d62', '#ffb224', '#46a758', '#5b9dff', '#ff8fa3', '#f4f4f7']
+  const confetti = (count, colors) => {
+    for (let i = 0; i < count; i++) {
+      const x = chance(0, WIDTH)
+      ;(i % 3 ? sky : front).push(drift(chance(5, 10), [[x, -3], [x + 7, 26], [x - 5, 56], [x + 4, 88]], pixels(colors[i % colors.length], [[0, 0, 1 + (i % 2), 1]])))
+    }
+  }
+  if (season === 'remembrance') {
+    // Half-mast, a few candles, and nobody makes a sound.
+    const pole = pixels('#8e8e98', [[177, 38, 1, 37]])
+    const flag = at(178, 50, thing('flagTop'))
+    const candles = [[112, 82], [120, 80], [128, 83], [136, 81], [146, 83]]
+    middle.push(`<g opacity=".85">${pole}${flag}</g>`)
+    for (const [x, feet] of candles) front.push(at(x - 1, feet - 6, `<g opacity=".22">${glow(chance(2, 4), '.6;1;.6', pixels('#ffb224', [[-2, -1, 7, 4], [-1, -2, 5, 6]]))}</g>` + flip(420 + Math.round(chance(0, 260)), [thing('candle1'), thing('candle2')])))
+    still.push(`${pole}${flag}`)
+  }
+  if (season === 'liberation') {
+    word('VRIJ', ['#ff5d62', '#f4f4f7', '#5b9dff', '#ff8b3e'], inTurn)
+    // In top, with the orange pennant.
+    const pole = pixels('#c6c6ce', [[177, 36, 1, 39]]) + pixels('#ff8b3e', [[178, 34, 12, 1], [178, 35, 7, 1]])
+    middle.push(pole, at(178, 38, flip(340, [thing('flagTop'), thing('flagWave')])))
+    // The fire of freedom.
+    front.push(at(108, 68, pixels('#5d5d66', [[1, 9, 7, 1], [3, 10, 3, 5]]) + flip(150, ['fire1', 'fire2', 'fire3', 'fire2'].map(thing))))
+    confetti(36, ['#ff5d62', '#f4f4f7', '#5b9dff', '#ff8b3e'])
+  }
+  if (season === 'carnival') {
+    word('ALAAF', ['#ff5d62', '#ffb224', '#46a758'], inTurn)
+    confetti(70, COLORFUL)
+    for (let i = 0; i < 7; i++) {
+      const x = chance(20, 170)
+      front.push(drift(chance(4, 7), [[x, 62], [x + 6, 46], [x - 2, 30], [x + 5, 8], [x, -8]], thing('note')))
+    }
+    for (const [from, lasts] of [[1000, 9500], [when('watch')[0], 8500]]) cross(from, lasts, 83, 'float', flip(280, [thing('float'), at(0, -1, thing('float'))]))
+  }
+  if (season === 'sintmaarten') {
+    const KINDS = ['lanternA', 'lanternB', 'lanternC']
+    const LIGHT = ['#ff8b3e', '#7de0c3', '#ff8fa3']
+    const lit = kind => `<g opacity=".2">${glow(chance(1.5, 3), '.6;1;.6', pixels(LIGHT[kind], [[-2, 0, 11, 7], [0, -2, 7, 11]]))}</g>` + thing(KINDS[kind])
+    // In the trees, and past the doors in procession.
+    for (const [i, [x, y]] of [[10, 58], [37, 60], [53, 63], [97, 62], [76, 60]].entries()) middle.push(at(x, y, lit(i % 3)))
+    const walker = i => at(0, 0, flip(300, [thing('rabbitHop'), at(0, -1, thing('rabbitSit'))])) + pixels('#8e8e98', [[8, -7, 1, 10], [9, -7, 4, 1]]) + at(10, -6, lit(i % 3))
+    for (const start of [900, 18500]) for (let i = 0; i < 5; i++) cross(start + i * 900, 12000, 82, 'rabbitSit', walker(i))
+  }
+  if (rare === 'redmoon') {
+    // Red light on everything, and more of them in the forest than on other nights.
+    const halo = [[46, '.10'], [36, '.14'], [28, '.2']].map(([r, opacity]) => `<g opacity="${opacity}">${paths(new Map(Array.from({ length: 2 * r + 1 }, (_, y) => Array.from({ length: 2 * r + 1 }, (_, x) => [x - r, y - r])).flat().filter(([x, y]) => x * x + y * y <= r * r && MOON[0] + x < WIDTH && MOON[1] + y >= 0 && MOON[1] + y < HEIGHT).map(([x, y]) => [(MOON[1] + y) * WIDTH + MOON[0] + x, '#c8323a'])))}</g>`)
+    sky.unshift(glow(6, '.7;1;.7', halo.join('')))
+    still.unshift(halo.join(''))
+    for (const [i, [x, y]] of [[12, 64], [26, 68], [44, 63], [57, 69], [86, 67], [99, 65], [110, 69]].entries()) middle.push(during([[2500 + i * 700, LOOP * 0.45 + i * 300], [LOOP * 0.45 + 160 + i * 300, LOOP - 1500 - i * 400]], pixels('#ff5d4a', [[x, y], [x + 3, y]])))
+    front.push(`<rect width="${WIDTH}" height="${HEIGHT}" fill="#8c1420" opacity=".13"/>`)
+  }
+  if (rare === 'whitewolf') {
+    // He is not from here, and he glitters.
+    for (let i = 0; i < 26; i++) {
+      const [x, y] = [Math.floor(chance(184, 278)), Math.floor(chance(26, 73))]
+      front.push(glow(chance(1.2, 3.2), '0;0;1;0', pixels('#d7f5ff', i % 4 ? [[x, y]] : [[x, y - 1, 1, 3], [x - 1, y, 3, 1]])))
+    }
+    for (let i = 0; i < 14; i++) {
+      const x = chance(0, WIDTH)
+      sky.push(drift(chance(9, 16), [[x, 88], [x + 6, 50], [x - 4, 20], [x + 3, -5]], glow(chance(1.5, 3), '.2;1;.2', pixels('#9fd8ff', [[0, 0]]))))
+    }
+  }
+
   // -- Somebody walked here before you --
 
   if (when('wink') && story !== 'fireworks') {
@@ -707,13 +789,23 @@ function banner(season, story) {
 
   const scenery = land(weather === 'newyear' && season === 'independence' ? 'summer' : weather)
   nameOn(scenery)
-  const wolf = played('w', wolfFilm, key => drawnWolf(key, dress), 'howl:3')
+  const wolf = played('w', wolfFilm, key => {
+    const drawn = drawnWolf(key, dress)
+    return rare ? new Map([...drawn].map(([i, color]) => [i, RARE[rare][color] ?? color])) : drawn
+  }, isSilent ? 'wish:8' : 'howl:3')
   // The first of January is for the whole family.
   const pups = (season === 'newyear' ? [3, 2, 1, 0] : [1, 0]).map(place => {
     const pup = played(`p${place}`, pupFilm(place), key => {
       const [pose, isBeat] = key.split(':')
-      return lay(blank(), pupAt(place, place, pose, isBeat === 'true').map(rect => ({ ...rect, x: rect.x - 8 })), PACK)
-    }, 'howl:false')
+      const drawn = lay(blank(), pupAt(place, place, pose, isBeat === 'true').map(rect => ({ ...rect, x: rect.x - 8 })), PACK)
+      if (season === 'carnival') {
+        // A hat that stays on whatever he does.
+        const nod = pose === 'hop' ? -4 : pose === 'howl' ? 3 : pose === 'look' ? -1 : isBeat === 'true' ? 1 : 0
+        const [x, y] = [PACK[0] + 78 - place * 24 - 8 + (pose === 'howl' ? 3 : 7), PACK[1] + 18 + nod]
+        stampSprite(drawn, place ? 'hatGreen' : 'hatRed', x, y)
+      }
+      return drawn
+    }, isSilent ? 'work:false' : 'howl:false')
     const move = pup.same + pup.move
     return { move: place === 0 && pupLift.length ? along(pupLift.map(([ms, y]) => [ms, 0, y]), move) : move, still: pup.same + pup.still }
   })
@@ -740,11 +832,13 @@ const ALL = [
   ['newyearseve', 'newyearseve', 'fireworks'],
   ['bluemonday', 'bluemonday', 'blue'],
   ['goodfriday', 'goodfriday', 'quiet'],
-  ...['braille', 'epiphany', 'ascension', 'mothersday', 'pentecost', 'fathersday', 'thanksgiving', 'blackfriday', 'cybermonday'].map(name => [name, name, 'plain']),
+  ...['braille', 'epiphany', 'ascension', 'mothersday', 'pentecost', 'fathersday', 'thanksgiving', 'blackfriday', 'cybermonday', 'liberation', 'carnival', 'sintmaarten'].map(name => [name, name, 'plain']),
+  ['remembrance', 'remembrance', 'silent'],
+  ...['spring', 'summer', 'autumn', 'winter'].flatMap(name => Object.keys(RARE).map(rare => [`${name}-${rare}`, name === 'spring' ? '' : name, 'legend', rare])),
   ['independence', 'independence', 'fireworks'],
 ]
-for (const [name, season, story] of ALL) {
-  const { svg, loop, acts } = banner(season, story)
+for (const [name, season, story, rare] of ALL) {
+  const { svg, loop, acts } = banner(season, story, rare)
   writeFileSync(new URL(`assets/year/${name}.svg`, import.meta.url), svg)
   console.log(`${name.padEnd(17)} ${String(Math.round(svg.length / 1024)).padStart(4)} kB  ${(loop / 1000).toFixed(1)} s  ${process.argv.includes('-v') ? acts.map(([act, ms]) => `${act} ${(ms / 1000).toFixed(1)}`).join(', ') : ''}`)
 }

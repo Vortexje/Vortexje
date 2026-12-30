@@ -19,7 +19,7 @@ function easterOf(year) {
 const DAYS = {
   '1-1': 'newyear', '2-14': 'valentine', '3-17': 'patrick', '4-27': 'kingsday', '7-4': 'independence', '10-4': 'animals', '10-31': 'halloween',
   '12-5': 'sinterklaas', '12-24': 'christmas', '12-25': 'christmas', '12-26': 'christmas', '12-31': 'newyearseve',
-  '1-4': 'braille', '1-6': 'epiphany',
+  '1-4': 'braille', '1-6': 'epiphany', '5-5': 'liberation', '11-11': 'sintmaarten',
 }
 
 /** Days that are so many days before or after Easter Sunday. */
@@ -38,17 +38,28 @@ function weekdayOf(month, date, weekday) {
   return undefined
 }
 
+/** A few nights a year are unlike all others. Which ones looks like chance, but a day always gives the same answer. */
+function rareOn(number) {
+  let mixed = Math.imul(number ^ (number >>> 7), 0x9e3779b1)
+  mixed = Math.imul(mixed ^ (mixed >>> 15), 0x85ebca6b)
+  const lot = ((mixed ^ (mixed >>> 13)) >>> 0) % 120
+  return lot === 0 ? 'redmoon' : lot === 1 ? 'whitewolf' : undefined
+}
+
 /** The name of the banner for a day written as `2026-12-31`. The two stories of a season take turns, a week each. */
 export function bannerOf(day) {
   const [year, month, date] = day.split('-').map(Number)
   const number = Date.UTC(year, month - 1, date) / 86_400_000
   const [easterMonth, easterDay] = easterOf(year)
   const sinceEaster = number - Date.UTC(year, easterMonth - 1, easterDay) / 86_400_000
+  // On the fourth of May nothing else counts.
+  if (month === 5 && date === 4) return 'remembrance'
   // Mother's Day comes first when it is Whitsun as well: that has a Monday too.
-  const holiday = weekdayOf(month, date, new Date(number * 86_400_000).getUTCDay()) ?? AROUND_EASTER[sinceEaster] ?? DAYS[`${month}-${date}`]
+  const holiday = (month === 5 && date === 5 ? DAYS['5-5'] : undefined) ?? weekdayOf(month, date, new Date(number * 86_400_000).getUTCDay()) ?? AROUND_EASTER[sinceEaster] ?? DAYS[`${month}-${date}`]
   if (holiday) return holiday
+  if (sinceEaster >= -49 && sinceEaster <= -47) return 'carnival'
   const season = month === 12 || month < 3 ? 'winter' : month < 6 ? 'spring' : month < 9 ? 'summer' : 'autumn'
-  return `${season}-${Math.floor(number / 7) % 2 ? 'visitors' : 'legend'}`
+  return `${season}-${rareOn(number) ?? (Math.floor(number / 7) % 2 ? 'visitors' : 'legend')}`
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
